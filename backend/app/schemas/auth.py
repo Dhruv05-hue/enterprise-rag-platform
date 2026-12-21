@@ -1,15 +1,15 @@
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, EmailStr
 
 
 class UserRegisterRequest(BaseModel):
-    email: str = Field(min_length=5, max_length=255)
+    email: EmailStr
     password: str = Field(min_length=12, max_length=128)
 
 
 class UserResponse(BaseModel):
     id: int
-    email: str
+    email: EmailStr
     is_active: bool
 
 

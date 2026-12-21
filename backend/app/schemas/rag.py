@@ -1,10 +1,11 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RAGQueryRequest(BaseModel):
     question: str = Field(
         ...,
         min_length=1,
+        max_length=2000,
         description="Question asked by the user"
     )
 
@@ -13,6 +14,17 @@ class RAGQueryRequest(BaseModel):
         gt=0,
         description="ID of the document to search"
     )
+
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Question cannot contain only whitespace.")
+
+        return value
+
 
 
 class CitationResponse(BaseModel):

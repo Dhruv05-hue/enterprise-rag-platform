@@ -19,13 +19,13 @@ class Settings(BaseSettings):
     app_name: str = "Enterprise RAG Platform"
     app_version: str = "1.0.0"
     environment: str = "development"
-    debug: bool = True
+    debug: bool = False
 
     # Database - restricted application account
     database_url: str
 
     # Database - privileged account for Alembic migrations
-    migration_database_url: str
+    migration_database_url: str | None = None
 
     # Groq LLM
     groq_api_key: str

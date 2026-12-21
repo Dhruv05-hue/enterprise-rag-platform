@@ -21,6 +21,10 @@ if config.config_file_name is not None:
 # Connect Alembic with our SQLAlchemy models
 target_metadata = Base.metadata
 
+if not settings.migration_database_url:
+    raise ValueError(
+        "MIGRATION_DATABASE_URL must be configured to run migrations."
+    )
 
 def run_migrations_offline() -> None:
 

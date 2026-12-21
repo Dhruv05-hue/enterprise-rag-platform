@@ -56,19 +56,21 @@ def get_authorized_document_condition(
         permission_levels[required_permission] <= permission_levels["read"],
     )
 
-    # Step 4: Organization owner/admin access.
-    organization_admin = exists(
-        select(1)
-        .select_from(OrganizationMembership)
-        .join(
-            Organization,
-            Organization.id == OrganizationMembership.organization_id,
-        )
-        .where(
-            OrganizationMembership.user_id == user_id,
-            OrganizationMembership.organization_id == Document.organization_id,
-            Organization.is_active.is_(True),
-            OrganizationMembership.role.in_(["owner", "admin"]),
+    organization_admin = and_(
+        Document.ownership_type == "organization",
+        exists(
+            select(1)
+            .select_from(OrganizationMembership)
+            .join(
+                Organization,
+                Organization.id == OrganizationMembership.organization_id,
+            )
+            .where(
+                OrganizationMembership.user_id == user_id,
+                OrganizationMembership.organization_id == Document.organization_id,
+                Organization.is_active.is_(True),
+                OrganizationMembership.role.in_(["owner", "admin"]),
+            )
         )
     )
 

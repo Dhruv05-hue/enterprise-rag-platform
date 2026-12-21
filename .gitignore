@@ -1,0 +1,30 @@
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Uploaded documents and generated storage
+storage/documents/
+storage/temp/
+
+# Generated evaluation reports
+backend/evaluation_reports/
+
+# OS files
+.DS_Store
+Thumbs.db

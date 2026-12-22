@@ -10,16 +10,29 @@ from app.api.routes.documents import router as documents_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.auth import router as auth_router
 from fastapi.responses import JSONResponse
+from contextlib import asynccontextmanager
+from app.core.redis_client import redis_client
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
 
+    # Startup: Verify Redis connection
+    await redis_client.ping()
+    print("Redis connection established.")
 
+    yield
+
+    # Shutdown: Close Redis connections
+    await redis_client.aclose()
+    print("Redis connection closed.")
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="Enterprise document intelligence and RAG system",
-    debug=settings.debug
+    debug=settings.debug,
+    lifespan=lifespan
 )
 
 
@@ -93,3 +106,24 @@ def home():
         "environment": settings.environment,
         "status": "healthy"
     }
+
+
+@app.get("/health/redis")
+async def redis_health():
+
+    try:
+        await redis_client.ping()
+
+        return {
+            "service": "redis",
+            "status": "healthy"
+        }
+
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "service": "redis",
+                "status": "unavailable"
+            }
+        )

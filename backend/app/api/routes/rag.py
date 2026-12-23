@@ -7,7 +7,7 @@ from redis.exceptions import RedisError
 from starlette.concurrency import run_in_threadpool
 
 from app.database.session import SessionLocal
-from app.database.models import User, Document 
+from app.database.models import User, Document
 from app.api.dependencies import get_current_user
 
 from app.schemas.rag import RAGQueryRequest, RAGQueryResponse
@@ -190,7 +190,11 @@ async def query_rag(
 
     except Exception:
 
-        logger.exception("RAG query processing failed.")
+        logger.exception(
+            "RAG query processing failed | user_id=%s | document_id=%s",
+            current_user.id,
+            request_data.document_id
+        )
 
         raise HTTPException(
             status_code=500,

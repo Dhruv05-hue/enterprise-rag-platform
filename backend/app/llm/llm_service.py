@@ -1,15 +1,12 @@
 
 import json
+
 from app.llm.answer_schema import ANSWER_SCHEMA
 from groq import Groq
-
 from app.core.config import settings
 
 
-# Initialize the Groq client once when the module loads.
-groq_client = Groq(
-    api_key=settings.groq_api_key
-)
+groq_client = Groq(api_key=settings.groq_api_key)
 
 
 def generate_response(
@@ -19,23 +16,14 @@ def generate_response(
     max_tokens: int = 1024
 ) -> str:
 
-    if not system_prompt or not system_prompt.strip():
-        raise ValueError("System prompt cannot be empty.")
-
-    if not user_prompt or not user_prompt.strip():
-        raise ValueError("User prompt cannot be empty.")
+    if not system_prompt or not user_prompt:
+        raise ValueError("System prompt and user prompt are required.")
 
     response = groq_client.chat.completions.create(
         model=settings.groq_model,
         messages=[
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": user_prompt
-            }
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}
         ],
         temperature=temperature,
         max_tokens=max_tokens
@@ -56,23 +44,14 @@ def generate_structured_response(
     max_tokens: int = 1024
 ) -> dict:
 
-    if not system_prompt or not system_prompt.strip():
-        raise ValueError("System prompt cannot be empty.")
-
-    if not user_prompt or not user_prompt.strip():
-        raise ValueError("User prompt cannot be empty.")
+    if not system_prompt or not user_prompt:
+        raise ValueError("System prompt and user prompt are required.")
 
     response = groq_client.chat.completions.create(
         model=settings.groq_model,
         messages=[
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": user_prompt
-            }
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}
         ],
         response_format={
             "type": "json_schema",
@@ -92,4 +71,3 @@ def generate_structured_response(
         raise RuntimeError("The LLM returned an empty response.")
 
     return json.loads(content)
-

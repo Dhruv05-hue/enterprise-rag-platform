@@ -1,4 +1,4 @@
-
+from uuid import uuid4
 from pathlib import Path
 from fastapi import Request
 from app.security.audit_service import log_audit_event
@@ -48,9 +48,6 @@ from app.schemas.document_permission import (
 from app.ingestion.document_service import (
     create_document,
     update_document_status,
-    save_document_pages,
-    generate_and_save_chunks,
-    generate_and_save_embeddings,
     DuplicateDocumentError,
 )
 
@@ -59,6 +56,17 @@ from app.ingestion.document_pipeline import process_pdf
 from app.ingestion.storage_service import (
     STORAGE_DIR,
     delete_document,
+)
+
+from app.database.models import IngestionJob
+
+from app.core.queue import document_ingestion_queue
+
+from rq import Retry
+
+from app.workers.document_worker import (
+    process_document,
+    mark_document_ingestion_failed,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,7 +84,8 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 # ============================================================
 
 
-@router.post("/upload")
+
+@router.post("/upload", status_code=202)
 @limiter.limit("5/minute")
 async def upload_document(
     request: Request,
@@ -84,24 +93,28 @@ async def upload_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Step 1: Validate filename
+    # --------------------------------------------------
+    # STEP 1: Validate filename
+    # --------------------------------------------------
+
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400,
             detail="Only PDF files are supported."
         )
 
-    # Step 2: Read file
+    # --------------------------------------------------
+    # STEP 2: Read and validate file
+    # --------------------------------------------------
+
     file_bytes = await file.read(MAX_FILE_SIZE + 1)
 
-    # Step 3: Validate file size
     if len(file_bytes) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
             detail="File size exceeds the 10 MB limit."
         )
 
-    # Step 4: Validate PDF signature
     if not file_bytes.startswith(b"%PDF-"):
         raise HTTPException(
             status_code=400,
@@ -109,9 +122,14 @@ async def upload_document(
         )
 
     document_storage_path = None
+    database_committed = False
 
     try:
-        # Step 5: Create document record and save physical PDF
+
+        # --------------------------------------------------
+        # STEP 3: Create document and save physical PDF
+        # --------------------------------------------------
+
         document = create_document(
             db=db,
             filename=file.filename,
@@ -119,49 +137,41 @@ async def upload_document(
             owner_user_id=current_user.id
         )
 
-        # Preserve storage path independently of ORM rollback
         document_storage_path = document.storage_path
 
-        # Step 6: Mark document as processing
+        # --------------------------------------------------
+        # STEP 4: Mark document as queued
+        # --------------------------------------------------
+
         update_document_status(
             db=db,
             document=document,
-            status="processing"
+            status="queued"
         )
 
-        # Step 7: Resolve stored PDF path
-        pdf_path = STORAGE_DIR / Path(document_storage_path).name
+        # --------------------------------------------------
+        # STEP 5: Create persistent ingestion job
+        # --------------------------------------------------
 
-        # Step 8: Extract and preprocess PDF
-        processed_pages = process_pdf(str(pdf_path))
+        # Generate the RQ job ID before committing PostgreSQL.
+        rq_job_id = str(uuid4())
 
-        # Step 9: Save extracted pages
-        saved_pages = save_document_pages(
-            db=db,
+        ingestion_job = IngestionJob(
             document_id=document.id,
-            pages=processed_pages
+            rq_job_id=rq_job_id,
+            status="queued",
+            attempts=0
         )
 
-        # Step 10: Generate and save chunks
-        generated_chunks = generate_and_save_chunks(
-            db=db,
-            document_id=document.id
-        )
+        db.add(ingestion_job)
+        db.flush()
 
-        # Step 11: Generate and save embeddings
-        generated_embeddings = generate_and_save_embeddings(
-            db=db,
-            document_id=document.id
-        )
+        document_id = document.id
+        ingestion_job_id = ingestion_job.id
+        # --------------------------------------------------
+        # STEP 6: Record upload audit event
+        # --------------------------------------------------
 
-        # Step 12: Mark document as successfully processed
-        update_document_status(
-            db=db,
-            document=document,
-            status="processed"
-        )
-
-        # Step 13: Record upload audit event
         log_audit_event(
             db=db,
             action=AuditEvents.DOCUMENT_UPLOADED,
@@ -174,32 +184,81 @@ async def upload_document(
                 "filename": document.filename,
                 "file_size": document.file_size,
                 "sha256": document.sha256,
-                "pages_processed": saved_pages,
-                "chunks_generated": generated_chunks,
-                "embeddings_generated": generated_embeddings
+                "status": "queued",
+                "message": "Document uploaded and ingestion queued"
             },
             ip_address=(
                 request.client.host if request.client else None
             )
         )
 
-        # Step 14: Commit everything in one transaction
-        db.commit()
+        # --------------------------------------------------
+        # STEP 7: Commit PostgreSQL transaction
+        # --------------------------------------------------
 
-        return {
-            "message": "Document uploaded and processed successfully",
-            "document_id": document.id,
-            "filename": document.filename,
-            "sha256": document.sha256,
-            "file_size": document.file_size,
-            "storage_path": document.storage_path,
-            "status": document.status,
-            "pages_processed": saved_pages,
-            "chunks_generated": generated_chunks,
-            "embeddings_generated": generated_embeddings
-        }
+        db.commit()
+        database_committed = True
+
+        # --------------------------------------------------
+        # STEP 8: Enqueue background job in Redis
+        # --------------------------------------------------
+
+        try:
+
+            rq_job = document_ingestion_queue.enqueue(
+                process_document,
+                document_id,
+                job_id=rq_job_id,
+                retry=Retry(
+                    max=3,
+                    interval=[10, 30, 60]
+                ),
+                on_failure=mark_document_ingestion_failed,
+                job_timeout=1800
+            )
+
+            logger.info(
+                "Document ingestion queued | document_id=%s | rq_job_id=%s",
+                document_id,
+                rq_job.id
+            )
+
+            return {
+                "message": "Document uploaded and ingestion queued successfully.",
+                "document_id": document_id,
+                "ingestion_job_id": ingestion_job_id,
+                "rq_job_id": rq_job.id,
+                "filename": file.filename,
+                "status": "queued",
+                "queue_status": "dispatched"
+            }
+
+        except Exception:
+
+            # PostgreSQL has already committed.
+            # Do not delete the document or roll back its record.
+            # It remains queued for later recovery.
+
+            logger.exception(
+                "Redis enqueue failed | document_id=%s",
+                document_id
+            )
+
+            return {
+                "message": (
+                    "Document uploaded successfully. "
+                    "Background processing is awaiting queue dispatch."
+                ),
+                "document_id": document_id,
+                "ingestion_job_id": ingestion_job_id,
+                "rq_job_id": rq_job_id,
+                "filename": file.filename,
+                "status": "queued",
+                "queue_status": "pending_dispatch"
+            }
 
     except DuplicateDocumentError as error:
+
         db.rollback()
 
         raise HTTPException(
@@ -208,21 +267,27 @@ async def upload_document(
         ) from error
 
     except Exception as error:
-        # Roll back document, pages, chunks, embeddings and audit event
+
         db.rollback()
 
-        # Compensate for physical file storage
-        if document_storage_path:
+        # Only delete the physical file if the database
+        # transaction was not committed.
+
+        if document_storage_path and not database_committed:
+
             try:
                 delete_document(document_storage_path)
+
             except Exception:
-                # Preserve the original processing exception.
-                # Physical cleanup failure requires operational monitoring.
-                pass
+                logger.exception(
+                    "Failed to remove uploaded file after database failure."
+                )
+
+        logger.exception("Document upload failed")
 
         raise HTTPException(
             status_code=500,
-            detail="Document processing failed."
+            detail="Document upload failed."
         ) from error
 
 
@@ -302,6 +367,56 @@ def get_document_details(
         "status": document.status,
         "created_at": document.created_at,
     }
+
+
+
+@router.get("/{document_id}/ingestion-status")
+def get_ingestion_status(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Step 1: Check whether the user can access this document.
+    document = get_authorized_document(
+        db=db,
+        document_id=document_id,
+        user_id=current_user.id,
+        required_permission="read",
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+
+    # Step 2: Find the ingestion job associated with the document.
+    ingestion_job = db.scalars(
+        select(IngestionJob).where(
+            IngestionJob.document_id == document_id
+        )
+    ).first()
+
+    if ingestion_job is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Ingestion job not found",
+        )
+
+    # Step 3: Return the ingestion status.
+    return {
+        "document_id": document.id,
+        "filename": document.filename,
+        "ingestion_job_id": ingestion_job.id,
+        "status": ingestion_job.status,
+        "attempts": ingestion_job.attempts,
+        "error_message": ingestion_job.error_message,
+        "created_at": ingestion_job.created_at,
+        "started_at": ingestion_job.started_at,
+        "completed_at": ingestion_job.completed_at,
+        "updated_at": ingestion_job.updated_at,
+    }
+
 
 
 # ============================================================

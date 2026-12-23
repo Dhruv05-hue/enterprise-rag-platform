@@ -1,3 +1,5 @@
+import logging
+import time
 
 from sqlalchemy.orm import Session
 
@@ -5,6 +7,9 @@ from app.retrieval.retrieval_service import semantic_search
 from app.retrieval.bm25_service import bm25_search_database
 from app.retrieval.rrf_service import reciprocal_rank_fusion
 from app.retrieval.reranking_service import rerank_results
+
+
+logger = logging.getLogger(__name__)
 
 
 def hybrid_search(
@@ -17,7 +22,9 @@ def hybrid_search(
     final_top_k: int = 5,
 ) -> list[dict]:
 
-    # Step 1: Perform authorized dense retrieval.
+    # Step 1: Dense retrieval
+    start_time = time.perf_counter()
+
     dense_results = semantic_search(
         db=db,
         question=question,
@@ -26,7 +33,17 @@ def hybrid_search(
         top_k=dense_top_k,
     )
 
-    # Step 2: Perform authorized sparse retrieval.
+    dense_duration = time.perf_counter() - start_time
+
+    logger.info(
+        "RAG stage completed | stage=dense_retrieval | duration_ms=%.2f | results=%d",
+        dense_duration * 1000,
+        len(dense_results)
+    )
+
+    # Step 2: Sparse retrieval (BM25)
+    start_time = time.perf_counter()
+
     sparse_results = bm25_search_database(
         db=db,
         query=question,
@@ -35,7 +52,17 @@ def hybrid_search(
         top_k=sparse_top_k,
     )
 
-    # Step 3: Combine dense and sparse results.
+    sparse_duration = time.perf_counter() - start_time
+
+    logger.info(
+        "RAG stage completed | stage=bm25_retrieval | duration_ms=%.2f | results=%d",
+        sparse_duration * 1000,
+        len(sparse_results)
+    )
+
+    # Step 3: Reciprocal Rank Fusion
+    start_time = time.perf_counter()
+
     fused_results = reciprocal_rank_fusion(
         dense_results=dense_results,
         sparse_results=sparse_results,
@@ -43,11 +70,29 @@ def hybrid_search(
         top_k=final_top_k,
     )
 
-    # Step 4: Rerank the combined results.
+    rrf_duration = time.perf_counter() - start_time
+
+    logger.info(
+        "RAG stage completed | stage=rrf_fusion | duration_ms=%.2f | results=%d",
+        rrf_duration * 1000,
+        len(fused_results)
+    )
+
+    # Step 4: CrossEncoder reranking
+    start_time = time.perf_counter()
+
     reranked_results = rerank_results(
         question=question,
         results=fused_results,
         top_k=final_top_k,
+    )
+
+    reranking_duration = time.perf_counter() - start_time
+
+    logger.info(
+        "RAG stage completed | stage=cross_encoder_reranking | duration_ms=%.2f | results=%d",
+        reranking_duration * 1000,
+        len(reranked_results)
     )
 
     return reranked_results

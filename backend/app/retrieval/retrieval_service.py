@@ -58,6 +58,7 @@ def semantic_search(
         )
         .where(DocumentPage.document_id == document_id)
         .where(DocumentChunk.embedding.is_not(None))
+        .where(Document.status == "processed")
         .where(authorized_document)
         .order_by(distance)
         .limit(top_k)

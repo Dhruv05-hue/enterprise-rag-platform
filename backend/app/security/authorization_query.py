@@ -1,4 +1,3 @@
-
 from sqlalchemy import select, exists, and_, or_
 
 from app.database.models import (
@@ -27,13 +26,13 @@ def get_authorized_document_condition(
     if required_permission not in permission_levels:
         raise ValueError("Invalid permission level.")
 
-    # Step 1: Document owner.
+    # Step 1: Personal document ownership.
     is_owner = and_(
         Document.ownership_type == "user",
         Document.owner_user_id == user_id,
     )
 
-    # Step 2: Active organization membership.
+    # Step 2: Current membership in an active organization.
     membership_exists = exists(
         select(1)
         .select_from(OrganizationMembership)
@@ -48,7 +47,7 @@ def get_authorized_document_condition(
         )
     )
 
-    # Step 3: Organization-wide access.
+    # Step 3: Organization-wide read access.
     organization_access = and_(
         Document.ownership_type == "organization",
         Document.access_scope == "organization",
@@ -56,6 +55,7 @@ def get_authorized_document_condition(
         permission_levels[required_permission] <= permission_levels["read"],
     )
 
+    # Step 4: Organization owner/admin access.
     organization_admin = and_(
         Document.ownership_type == "organization",
         exists(
@@ -71,17 +71,17 @@ def get_authorized_document_condition(
                 Organization.is_active.is_(True),
                 OrganizationMembership.role.in_(["owner", "admin"]),
             )
-        )
+        ),
     )
 
-    # Step 5: Explicit permission.
+    # Step 5: Explicit document permission.
     allowed_permissions = [
         permission
         for permission, level in permission_levels.items()
         if level >= permission_levels[required_permission]
     ]
 
-    explicit_permission = exists(
+    explicit_permission_exists = exists(
         select(1)
         .select_from(DocumentPermission)
         .where(
@@ -92,7 +92,20 @@ def get_authorized_document_condition(
         )
     )
 
-    # Step 6: Combine all access conditions.
+    # Explicit permissions on organization-owned documents
+    # require current membership in an active organization.
+    explicit_permission = and_(
+        explicit_permission_exists,
+        or_(
+            Document.ownership_type == "user",
+            and_(
+                Document.ownership_type == "organization",
+                membership_exists,
+            ),
+        ),
+    )
+
+    # Step 6: Combine access conditions.
     return or_(
         is_owner,
         organization_access,

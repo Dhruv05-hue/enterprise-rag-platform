@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import update
 from app.database.models import Document
-from rq.registry import StartedJobRegistry
 from app.database.session import SessionLocal
 from app.database.models import IngestionJob
 
@@ -32,69 +31,165 @@ logger = logging.getLogger(__name__)
 
 
 
+
 def recover_queued_jobs():
     """
     Find queued ingestion jobs in PostgreSQL
     and redispatch jobs missing from Redis.
+
+    Redis inspection happens outside PostgreSQL sessions.
+    PostgreSQL remains the source of truth.
     """
 
     recovered_count = 0
 
+    # STEP 1: Collect queued job candidates from PostgreSQL.
     with SessionLocal() as db:
 
-        queued_jobs = db.query(IngestionJob).filter(
+        queued_jobs = db.query(
+            IngestionJob.id,
+            IngestionJob.document_id,
+            IngestionJob.rq_job_id
+        ).filter(
             IngestionJob.status == "queued"
         ).all()
 
-        for ingestion_job in queued_jobs:
+    # The database session is now closed.
 
-            if not ingestion_job.rq_job_id:
+    # STEP 2: Inspect each candidate in Redis.
+    for candidate in queued_jobs:
+
+        ingestion_job_id = candidate.id
+        document_id = candidate.document_id
+        rq_job_id = candidate.rq_job_id
+
+        if not rq_job_id:
+            logger.warning(
+                "Queued ingestion job has no RQ job ID "
+                "| ingestion_job_id=%s",
+                ingestion_job_id
+            )
+            continue
+
+        try:
+
+            rq_state = inspect_rq_job(rq_job_id)
+
+            # STEP 3: Handle existing RQ jobs.
+
+            if rq_state["exists"]:
+
+                status = rq_state["status"]
+
+                if status in (
+                    "queued",
+                    "started",
+                    "deferred",
+                    "scheduled"
+                ):
+                    logger.info(
+                        "Skipping queued recovery; RQ job already exists "
+                        "| rq_job_id=%s | status=%s",
+                        rq_job_id,
+                        status
+                    )
+                    continue
+
+                if status == "failed":
+                    logger.warning(
+                        "RQ job is failed; manual or separate failure "
+                        "reconciliation is required "
+                        "| ingestion_job_id=%s | rq_job_id=%s",
+                        ingestion_job_id,
+                        rq_job_id
+                    )
+                    continue
+
+                if status == "finished":
+                    logger.warning(
+                        "RQ job finished but PostgreSQL still says queued; "
+                        "reconciliation is required "
+                        "| ingestion_job_id=%s | rq_job_id=%s",
+                        ingestion_job_id,
+                        rq_job_id
+                    )
+                    continue
+
                 logger.warning(
-                    "Queued ingestion job has no RQ job ID | ingestion_job_id=%s",
-                    ingestion_job.id
+                    "RQ job has an unrecognized state; skipping recovery "
+                    "| ingestion_job_id=%s | rq_job_id=%s | status=%s",
+                    ingestion_job_id,
+                    rq_job_id,
+                    status
                 )
                 continue
 
+            # STEP 4: RQ job is missing.
+            # Lock and revalidate the PostgreSQL record.
+
+            with SessionLocal() as db:
+
+                ingestion_job = db.query(IngestionJob).filter(
+                    IngestionJob.id == ingestion_job_id
+                ).with_for_update().first()
+
+                if ingestion_job is None:
+                    continue
+
+                # Confirm the job is still queued and has
+                # the same RQ identity as our candidate.
+                if (
+                    ingestion_job.status != "queued"
+                    or ingestion_job.rq_job_id != rq_job_id
+                ):
+                    logger.info(
+                        "Skipping redispatch because database state changed "
+                        "| ingestion_job_id=%s",
+                        ingestion_job_id
+                    )
+                    continue
+
+            # STEP 5: Redispatch after closing the database session.
             try:
-                # Check whether the RQ job already exists.
-                Job.fetch(
-                    ingestion_job.rq_job_id,
-                    connection=queue_redis_connection
+
+                document_ingestion_queue.enqueue(
+                    process_document,
+                    document_id,
+                    job_id=rq_job_id,
+                    retry=Retry(
+                        max=3,
+                        interval=[10, 30, 60]
+                    ),
+                    on_failure=mark_document_ingestion_failed,
+                    job_timeout=1800
                 )
+
+                recovered_count += 1
 
                 logger.info(
-                    "RQ job already exists | rq_job_id=%s",
-                    ingestion_job.rq_job_id
+                    "Queued ingestion job recovered "
+                    "| document_id=%s | rq_job_id=%s",
+                    document_id,
+                    rq_job_id
                 )
 
-            except NoSuchJobError:
+            except Exception:
+                logger.exception(
+                    "Failed to redispatch queued ingestion job "
+                    "| document_id=%s | rq_job_id=%s",
+                    document_id,
+                    rq_job_id
+                )
 
-                try:
-                    document_ingestion_queue.enqueue(
-                        process_document,
-                        ingestion_job.document_id,
-                        job_id=ingestion_job.rq_job_id,
-                        retry=Retry(
-                            max=3,
-                            interval=[10, 30, 60]
-                        ),
-                        on_failure=mark_document_ingestion_failed,
-                        job_timeout=1800
-                    )
-
-                    recovered_count += 1
-
-                    logger.info(
-                        "Queued ingestion job recovered | document_id=%s | rq_job_id=%s",
-                        ingestion_job.document_id,
-                        ingestion_job.rq_job_id
-                    )
-
-                except Exception:
-                    logger.exception(
-                        "Failed to redispatch ingestion job | document_id=%s",
-                        ingestion_job.document_id
-                    )
+        except Exception:
+            # Includes Redis connection errors.
+            # Never treat Redis unavailability as a missing job.
+            logger.exception(
+                "Queued job inspection failed "
+                "| ingestion_job_id=%s | rq_job_id=%s",
+                ingestion_job_id,
+                rq_job_id
+            )
 
     return recovered_count
 
@@ -229,10 +324,10 @@ def get_rq_registry_state(rq_job_id: str) -> dict:
 
 def recover_stale_processing_jobs():
     """
-    Recover ingestion jobs that have remained in processing
-    beyond the stale threshold and no longer have an active
-    RQ execution.
+    Recover stale ingestion jobs whose RQ execution
+    is no longer active.
 
+    Redis inspection happens outside PostgreSQL row locks.
     PostgreSQL remains the source of truth.
     """
 
@@ -242,17 +337,67 @@ def recover_stale_processing_jobs():
         minutes=35
     )
 
+    # STEP 1: Collect stale job candidates from PostgreSQL.
     with SessionLocal() as db:
 
-        stale_job_ids = db.query(IngestionJob.id).filter(
+        stale_jobs = db.query(
+            IngestionJob.id,
+            IngestionJob.document_id,
+            IngestionJob.rq_job_id,
+            IngestionJob.started_at
+        ).filter(
             IngestionJob.status == "processing",
             IngestionJob.started_at < stale_threshold
         ).all()
 
-        for (job_id,) in stale_job_ids:
+    # STEP 2: Inspect Redis without holding database locks.
+    for candidate in stale_jobs:
 
-            try:
-                # Lock and recheck the database record.
+        job_id = candidate.id
+        document_id = candidate.document_id
+        old_rq_job_id = candidate.rq_job_id
+        candidate_started_at = candidate.started_at
+
+        try:
+
+            rq_state = (
+                inspect_rq_job(old_rq_job_id)
+                if old_rq_job_id
+                else {
+                    "exists": False,
+                    "status": None,
+                    "expired": False
+                }
+            )
+
+            if rq_state["exists"]:
+
+                if rq_state["status"] in (
+                    "queued",
+                    "deferred",
+                    "scheduled"
+                ):
+                    logger.info(
+                        "Skipping job still waiting in RQ | rq_job_id=%s",
+                        old_rq_job_id
+                    )
+                    continue
+
+                if (
+                    rq_state["status"] == "started"
+                    and not rq_state["expired"]
+                ):
+                    logger.info(
+                        "Skipping active RQ execution | rq_job_id=%s",
+                        old_rq_job_id
+                    )
+                    continue
+
+            # STEP 3: Lock and recheck PostgreSQL.
+            new_rq_job_id = str(uuid4())
+
+            with SessionLocal() as db:
+
                 ingestion_job = db.query(IngestionJob).filter(
                     IngestionJob.id == job_id
                 ).with_for_update().first()
@@ -260,56 +405,34 @@ def recover_stale_processing_jobs():
                 if ingestion_job is None:
                     continue
 
+                # Confirm the candidate is still stale and unchanged.
                 if (
                     ingestion_job.status != "processing"
                     or ingestion_job.started_at is None
                     or ingestion_job.started_at >= stale_threshold
+                    or ingestion_job.rq_job_id != old_rq_job_id
+                    or ingestion_job.started_at != candidate_started_at
                 ):
-                    continue
-
-                old_rq_job_id = ingestion_job.rq_job_id
-
-                # Check whether the old RQ execution is still active.
-                rq_state = (
-                    inspect_rq_job(old_rq_job_id)
-                    if old_rq_job_id
-                    else {"exists": False, "status": None, "expired": False}
-                )
-
-                if rq_state["exists"]:
-
-                    if rq_state["status"] in ("queued", "deferred", "scheduled"):
-                        logger.info(
-                            "Skipping job that is still waiting in RQ | rq_job_id=%s",
-                            old_rq_job_id
-                        )
-                        continue
-
-                    if (
-                        rq_state["status"] == "started"
-                        and not rq_state["expired"]
-                    ):
-                        logger.info(
-                            "Skipping active RQ execution | rq_job_id=%s",
-                            old_rq_job_id
-                        )
-                        continue
-
-                document = db.query(Document).filter(
-                    Document.id == ingestion_job.document_id
-                ).first()
-
-                if document is None:
-                    logger.error(
-                        "Document missing for stale ingestion job | job_id=%s",
+                    logger.info(
+                        "Skipping stale recovery because job state changed "
+                        "| ingestion_job_id=%s",
                         job_id
                     )
                     continue
 
-                # Invalidate the old worker attempt and assign a new RQ ID.
-                new_rq_job_id = str(uuid4())
+                document = db.query(Document).filter(
+                    Document.id == document_id
+                ).first()
 
-                ingestion_job.attempts += 1
+                if document is None:
+                    logger.error(
+                        "Document missing for stale ingestion job "
+                        "| job_id=%s",
+                        job_id
+                    )
+                    continue
+
+                # STEP 4: Replace old RQ identity.
                 ingestion_job.rq_job_id = new_rq_job_id
                 ingestion_job.status = "queued"
                 ingestion_job.started_at = None
@@ -317,44 +440,49 @@ def recover_stale_processing_jobs():
 
                 document.status = "queued"
 
-                document_id = ingestion_job.document_id
-
-                # Commit before dispatching to Redis.
                 db.commit()
 
-                try:
-                    document_ingestion_queue.enqueue(
-                        process_document,
-                        document_id,
-                        job_id=new_rq_job_id,
-                        retry=Retry(
-                            max=3,
-                            interval=[10, 30, 60]
-                        ),
-                        on_failure=mark_document_ingestion_failed,
-                        job_timeout=1800
-                    )
+            # STEP 5: Dispatch after PostgreSQL commit.
+            try:
 
-                    recovered_count += 1
+                document_ingestion_queue.enqueue(
+                    process_document,
+                    document_id,
+                    job_id=new_rq_job_id,
+                    retry=Retry(
+                        max=3,
+                        interval=[10, 30, 60]
+                    ),
+                    on_failure=mark_document_ingestion_failed,
+                    job_timeout=1800
+                )
 
-                    logger.info(
-                        "Stale ingestion job recovered | document_id=%s | old_rq_job_id=%s | new_rq_job_id=%s",
-                        document_id,
-                        old_rq_job_id,
-                        new_rq_job_id
-                    )
+                recovered_count += 1
 
-                except Exception:
-                    logger.exception(
-                        "Failed to dispatch recovered job | document_id=%s",
-                        document_id
-                    )
+                logger.info(
+                    "Stale ingestion job recovered "
+                    "| document_id=%s "
+                    "| old_rq_job_id=%s "
+                    "| new_rq_job_id=%s",
+                    document_id,
+                    old_rq_job_id,
+                    new_rq_job_id
+                )
 
             except Exception:
-                db.rollback()
+
                 logger.exception(
-                    "Stale job recovery failed | ingestion_job_id=%s",
-                    job_id
+                    "Failed to dispatch recovered job "
+                    "| document_id=%s",
+                    document_id
                 )
+
+        except Exception:
+
+            logger.exception(
+                "Stale job recovery failed "
+                "| ingestion_job_id=%s",
+                job_id
+            )
 
     return recovered_count

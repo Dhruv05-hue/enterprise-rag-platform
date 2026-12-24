@@ -1,11 +1,14 @@
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app.database.models import (
     User,
     Organization,
-    OrganizationMembership
+    OrganizationMembership,
+    Document,
+    DocumentPermission,
 )
 
 
@@ -200,5 +203,30 @@ def remove_organization_member(
         action="delete"
     )
 
+    # Find all active explicit permissions granted to this
+    # member on documents owned by this organization.
+    active_permissions = db.scalars(
+        select(DocumentPermission)
+        .join(
+            Document,
+            Document.id == DocumentPermission.document_id,
+        )
+        .where(
+            DocumentPermission.user_id == user_id,
+            DocumentPermission.revoked_at.is_(None),
+            Document.ownership_type == "organization",
+            Document.organization_id == organization_id,
+        )
+    ).all()
+
+    revoked_at = datetime.now(timezone.utc)
+
+    # Preserve permission history.
+    for permission in active_permissions:
+        permission.revoked_at = revoked_at
+
+    # Remove membership after revoking explicit permissions.
     db.delete(membership)
+
+    # Do not commit here. The API route owns the transaction.
     db.flush()

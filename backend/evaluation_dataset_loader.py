@@ -7,7 +7,7 @@ DATASET_PATH = Path(__file__).resolve().parent / "evaluation_dataset.json"
 
 def load_evaluation_dataset():
 
-    with open(DATASET_PATH, "r", encoding="utf-8") as file:
+    with open(DATASET_PATH, "r", encoding="utf-8-sig") as file: 
         dataset = json.load(file)
 
     for item in dataset:

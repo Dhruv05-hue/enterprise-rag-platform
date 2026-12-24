@@ -1,8 +1,7 @@
 
 from logging.config import fileConfig
 
-from sqlalchemy import create_engine, pool
-
+from sqlalchemy import create_engine, pool, text
 from alembic import context
 
 from app.database.session import Base
@@ -21,15 +20,49 @@ if config.config_file_name is not None:
 # Connect Alembic with our SQLAlchemy models
 target_metadata = Base.metadata
 
-if not settings.migration_database_url:
-    raise ValueError(
-        "MIGRATION_DATABASE_URL must be configured to run migrations."
-    )
+
+def get_migration_database_url() -> str:
+    """
+    Select the database URL based on the Alembic -x argument.
+
+    Default:
+        Development database
+
+    Explicit test target:
+        Test database
+    """
+
+    database_target = context.get_x_argument(
+        as_dictionary=True
+    ).get("database", "development")
+
+    if database_target == "test":
+        url = settings.test_migration_database_url
+        setting_name = "TEST_MIGRATION_DATABASE_URL"
+
+    elif database_target == "development":
+        url = settings.migration_database_url
+        setting_name = "MIGRATION_DATABASE_URL"
+
+    else:
+        raise ValueError(
+            f"Unsupported migration target: {database_target}"
+        )
+
+    if not url:
+        raise ValueError(
+            f"{setting_name} must be configured."
+        )
+
+    return url
+
 
 def run_migrations_offline() -> None:
+    """
+    Run migrations without creating a database connection.
+    """
 
-    # Use privileged migration database account
-    url = settings.migration_database_url
+    url = get_migration_database_url()
 
     context.configure(
         url=url,
@@ -44,28 +77,51 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """
+    Run migrations using a live database connection.
+    """
 
-    # Use privileged migration database account
     connectable = create_engine(
-        settings.migration_database_url,
+        get_migration_database_url(),
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
+    try:
+        with connectable.connect() as connection:
 
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            compare_type=True,
-        )
+            # Verify the selected database before migration execution.
+            database_identity = connection.execute(
+                text(
+                    "SELECT current_user, current_database()"
+                )
+            ).one()
 
-        with context.begin_transaction():
-            context.run_migrations()
+            # Close the transaction opened by SQLAlchemy's
+            # automatic transaction handling for the SELECT.
+            connection.commit()
 
-    connectable.dispose()
+            print(
+                "\nALEMBIC DATABASE TARGET:",
+                database_identity,
+                "\n"
+            )
+
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                compare_type=True,
+            )
+
+            # Alembic now manages the migration transaction.
+            with context.begin_transaction():
+                context.run_migrations()
+
+    finally:
+        connectable.dispose()
 
 
 if context.is_offline_mode():
     run_migrations_offline()
+
 else:
     run_migrations_online()

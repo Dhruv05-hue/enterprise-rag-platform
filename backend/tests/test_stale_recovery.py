@@ -55,28 +55,43 @@ try:
     print("Recovered jobs:", recovered)
 
     # Verify the recovery result.
+    # Verify the recovery result.
     with SessionLocal() as db:
         job = db.query(IngestionJob).filter(
             IngestionJob.document_id == DOCUMENT_ID
         ).first()
 
+        document = db.query(Document).filter(
+            Document.id == DOCUMENT_ID
+        ).first()
+
+        if job is None or document is None:
+            raise RuntimeError("Recovered job or document not found.")
+
         new_rq_job_id = job.rq_job_id
 
         print("Recovered status:", job.status)
+        print("Recovered document status:", document.status)
         print("Recovered attempts:", job.attempts)
         print("New RQ ID:", new_rq_job_id)
 
         assert recovered == 1
         assert job.status == "queued"
-        assert job.attempts == original_job["attempts"] + 1
+        assert document.status == "queued"
+
+        # Recovery must not increment the worker attempt counter.
+        assert job.attempts == original_job["attempts"]
+
+        # Recovery must replace the previous RQ identity.
         assert new_rq_job_id != original_job["rq_job_id"]
 
     print("PASS: Stale job was recovered.")
-    print("PASS: Old attempt was invalidated.")
+    print("PASS: Document status was reset to queued.")
+    print("PASS: Attempts counter remained unchanged.")
     print("PASS: New RQ job ID was assigned.")
 
 finally:
-    # Remove the test job from Redis before restoring PostgreSQL.
+    # STEP 1: Attempt Redis cleanup.
     if new_rq_job_id:
         try:
             rq_job = Job.fetch(
@@ -85,10 +100,15 @@ finally:
             )
             rq_job.delete(remove_from_queue=True)
             print("Temporary RQ job removed.")
-        except NoSuchJobError:
-            pass
 
-    # Restore the original PostgreSQL state.
+        except NoSuchJobError:
+            print("Temporary RQ job was not found in Redis.")
+
+        except Exception as exc:
+            print(f"Redis cleanup failed: {exc}")
+
+    # STEP 2: Always attempt PostgreSQL restoration,
+    # regardless of Redis cleanup outcome.
     if original_job is not None:
         with SessionLocal() as db:
             job = db.query(IngestionJob).filter(
@@ -109,5 +129,4 @@ finally:
                 document.status = original_document_status
 
                 db.commit()
-
-        print("Original PostgreSQL state restored.")
+                print("Original PostgreSQL state restored.")

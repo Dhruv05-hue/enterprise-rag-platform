@@ -37,6 +37,7 @@ def get_document_chunks(
             Document.id == DocumentPage.document_id,
         )
         .where(Document.id == document_id)
+        .where(Document.status == "processed")
         .where(authorized_document)
         .order_by(
             DocumentPage.page_number,

@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # Revision identifiers.
 revision: str = "d1b997277d2e"
-down_revision: Union[str, Sequence[str], None] = None
+down_revision: Union[str, Sequence[str], None] = "0001_initial_schema"
 branch_labels = None
 depends_on = None
 

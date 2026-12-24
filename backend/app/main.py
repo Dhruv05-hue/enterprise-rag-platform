@@ -15,7 +15,11 @@ from app.core.config import settings
 from app.core.logging_config import setup_logging
 from app.core.rate_limiter import limiter
 from app.core.redis_client import redis_client
-from app.database.session import engine
+
+from app.database.session import (
+    engine,
+    dispose_database_engines,
+)
 
 from app.api.routes.organizations import router as organizations_router
 from app.api.routes.documents import router as documents_router
@@ -48,34 +52,82 @@ def check_database_connection():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    # Verify database connection
+    logger.info(
+        "Starting application | environment=%s",
+        settings.environment
+    )
+
     try:
-        check_database_connection()
-        logger.info("Database connection established.")
 
-    except Exception:
-        logger.exception("Database connection failed during startup.")
-        raise
+        # ------------------------------------------
+        # Verify database connection
+        # ------------------------------------------
 
-    # Verify Redis connection
-    try:
-        await redis_client.ping()
-        logger.info("Redis connection established.")
+        try:
+            await run_in_threadpool(check_database_connection)
 
-    except Exception:
-        logger.exception("Redis connection failed during startup.")
-        raise
+            logger.info("Database connection established.")
 
-    yield
+        except Exception:
+            logger.exception(
+                "Database connection failed during startup."
+            )
+            raise
 
-    # Close Redis connections
-    try:
-        await redis_client.aclose()
-        logger.info("Redis connection closed.")
+        # ------------------------------------------
+        # Verify Redis connection
+        # ------------------------------------------
 
-    except Exception:
-        logger.exception("Redis connection failed during shutdown.")
-        raise
+        try:
+            await redis_client.ping()
+
+            logger.info("Redis connection established.")
+
+        except Exception:
+            logger.exception(
+                "Redis connection failed during startup."
+            )
+            raise
+
+        logger.info("Application startup completed.")
+
+        yield
+
+    finally:
+
+        logger.info("Application shutdown initiated.")
+
+        # ------------------------------------------
+        # Close Redis connections
+        # ------------------------------------------
+
+        try:
+            await redis_client.aclose()
+
+            logger.info("Redis connections closed.")
+
+        except Exception:
+            logger.exception(
+                "Redis connection cleanup failed during shutdown."
+            )
+
+        # ------------------------------------------
+        # Dispose SQLAlchemy connection pools
+        # ------------------------------------------
+
+        try:
+            await run_in_threadpool(dispose_database_engines)
+
+            logger.info(
+                "Database connection pools disposed successfully."
+            )
+
+        except Exception:
+            logger.exception(
+                "Database connection cleanup failed during shutdown."
+            )
+
+        logger.info("Application shutdown completed.")
 
 
 # --------------------------------------------------
@@ -87,7 +139,7 @@ app = FastAPI(
     version=settings.app_version,
     description="Enterprise document intelligence and RAG system",
     debug=settings.debug,
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
 

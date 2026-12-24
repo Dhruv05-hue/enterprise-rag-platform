@@ -1,11 +1,17 @@
 
+import logging
+
 from rq import SimpleWorker
 from rq.timeouts import TimerDeathPenalty
 
+from app.core.logging_config import setup_logging
 from app.core.queue import (
     document_ingestion_queue,
     queue_redis_connection,
 )
+
+setup_logging()
+logger = logging.getLogger(__name__)
 
 
 class WindowsSimpleWorker(SimpleWorker):
@@ -18,9 +24,13 @@ def start_worker():
         connection=queue_redis_connection,
     )
 
-    print("Starting Enterprise RAG document worker...")
-    print("Worker type: WindowsSimpleWorker")
-    print("Listening to queue: document-ingestion")
+    logger.info(
+        "Starting Enterprise RAG document worker",
+        extra={
+            "worker_type": "WindowsSimpleWorker",
+            "queue": "document-ingestion",
+        },
+    )
 
     worker.work(with_scheduler=True)
 

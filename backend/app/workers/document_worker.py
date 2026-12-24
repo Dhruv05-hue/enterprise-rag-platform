@@ -31,19 +31,30 @@ logger = logging.getLogger(__name__)
 # STEP 1: Atomically claim an ingestion job
 # --------------------------------------------------
 
+
 def claim_ingestion_job(db, document_id: int) -> int | None:
     """
     Atomically claim a queued ingestion job.
 
+    Only the currently authorized RQ job can claim it.
+
     Returns the new attempt number if successful.
     Returns None if the job cannot be claimed.
     """
+
+    current_job = get_current_job()
+
+    if current_job is None:
+        raise RuntimeError(
+            "Document ingestion must be executed by an RQ worker."
+        )
 
     statement = (
         update(IngestionJob)
         .where(
             IngestionJob.document_id == document_id,
             IngestionJob.status == "queued",
+            IngestionJob.rq_job_id == current_job.id,
         )
         .values(
             status="processing",
@@ -61,6 +72,7 @@ def claim_ingestion_job(db, document_id: int) -> int | None:
     return claimed_attempt
 
 
+
 # --------------------------------------------------
 # STEP 2: Verify worker ownership
 # --------------------------------------------------
@@ -71,12 +83,24 @@ def verify_ingestion_attempt(
     attempt_number: int
 ):
     """
-    Verify that the current worker still owns the
+    Verify that the current RQ worker still owns the
     ingestion attempt.
+
+    Ownership is verified using:
+    1. RQ job identity
+    2. Attempt number
+    3. Processing status
 
     Locks the ingestion job row until the transaction
     commits or rolls back.
     """
+
+    current_job = get_current_job()
+
+    if current_job is None:
+        raise RuntimeError(
+            "Document ingestion must be executed by an RQ worker."
+        )
 
     job = db.execute(
         select(IngestionJob)
@@ -94,6 +118,7 @@ def verify_ingestion_attempt(
     if (
         job.status != "processing"
         or job.attempts != attempt_number
+        or job.rq_job_id != current_job.id
     ):
         raise RuntimeError(
             f"Worker no longer owns ingestion attempt "
@@ -257,7 +282,11 @@ def process_document(document_id: int):
         # --------------------------------------------------
         # STEP 5: Generate embeddings
         # --------------------------------------------------
-
+        
+        if not chunks:
+            raise ValueError(
+                "Document ingestion produced no searchable chunks."
+            )
         chunk_ids = [
             chunk.id for chunk in chunks
         ]
@@ -381,6 +410,7 @@ def process_document(document_id: int):
                     job
                     and job.status == "processing"
                     and job.attempts == attempt_number
+                    and job.rq_job_id == current_job.id
                 ):
 
                     job.status = "queued"

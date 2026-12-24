@@ -624,10 +624,11 @@ def grant_document_permission_endpoint(
             ),
         )
 
+        # Refresh before commit so a refresh failure can still be rolled back.
+        db.refresh(permission_record)
+
         # Step 4: Commit permission and audit event together.
         db.commit()
-
-        db.refresh(permission_record)
 
         return {
             "message": "Document permission granted successfully",
@@ -779,10 +780,11 @@ def update_document_permission_endpoint(
             ),
         )
 
+        # Refresh before commit so a refresh failure can still be rolled back.
+        db.refresh(permission_record)
+
         # Step 5: Commit permission changes and audit event together.
         db.commit()
-
-        db.refresh(permission_record)
 
         return {
             "message": "Document permission updated successfully",
@@ -877,10 +879,11 @@ def revoke_document_permission_endpoint(
             ),
         )
 
+        # Refresh before commit so a refresh failure can still be rolled back.
+        db.refresh(permission_record)
+
         # Step 4: Commit revocation and audit event together.
         db.commit()
-
-        db.refresh(permission_record)
 
         return {
             "message": "Document permission revoked successfully",

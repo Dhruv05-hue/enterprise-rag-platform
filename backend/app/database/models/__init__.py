@@ -9,3 +9,4 @@ from app.database.models.organization_membership import OrganizationMembership
 from app.database.models.audit_log import AuditLog
 from app.database.models.document_storage_cleanup import DocumentStorageCleanup
 from app.database.models.ingestion_job import IngestionJob
+from app.database.models.auth_otp import AuthOTP

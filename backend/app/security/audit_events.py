@@ -15,6 +15,16 @@ class AuditEvents:
     LOGIN_FAILED = "auth.login_failed"
     LOGIN_BLOCKED = "auth.login_blocked"
 
+        # Email verification events
+    EMAIL_VERIFICATION_OTP_SENT = "auth.email_verification_otp_sent"
+    EMAIL_VERIFICATION_SUCCESS = "auth.email_verification_success"
+    EMAIL_VERIFICATION_FAILED = "auth.email_verification_failed"
+
+    # Password reset events
+    PASSWORD_RESET_OTP_SENT = "auth.password_reset_otp_sent"
+    PASSWORD_RESET_SUCCESS = "auth.password_reset_success"
+    PASSWORD_RESET_FAILED = "auth.password_reset_failed"
+
     # Document events
     DOCUMENT_UPLOADED = "document.uploaded"
     DOCUMENT_DOWNLOADED = "document.downloaded"

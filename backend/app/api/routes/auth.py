@@ -7,11 +7,19 @@ from sqlalchemy.orm import Session
 from app.core.rate_limiter import limiter
 from app.database.dependencies import get_db
 from app.database.models import User
-
+from app.ingestion.otp_service import create_otp
+from app.ingestion.email_service import (
+    send_otp_email,
+    EmailDeliveryError,
+)
 from app.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
-    TokenResponse
+    TokenResponse,
+    OTPVerificationRequest,
+    ResendOTPRequest,
+    ForgotPasswordRequest,
+    PasswordResetRequest
 )
 
 from app.security.password_service import (
@@ -25,11 +33,19 @@ from app.security.audit_events import AuditEvents
 
 from app.api.dependencies import get_current_user
 
+from app.ingestion.otp_service import (
+    create_otp,
+    verify_and_consume_otp,
+    OTPRateLimitError,
+    invalidate_otp
+)
+
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
+
 
 
 @router.post(
@@ -43,14 +59,7 @@ def register_user(
     user_request: UserRegisterRequest,
     db: Session = Depends(get_db)
 ):
-
     email = user_request.email.strip().lower()
-
-    if not email or "@" not in email:
-        raise HTTPException(
-            status_code=422,
-            detail="A valid email address is required."
-        )
 
     existing_user = db.scalar(
         select(User).where(User.email == email)
@@ -58,24 +67,27 @@ def register_user(
 
     if existing_user:
         raise HTTPException(
-            status_code=409,
+            status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists."
         )
 
     user = User(
         email=email,
         hashed_password=hash_password(user_request.password),
-        is_active=True
+        is_active=True,
+        email_verified=False,
     )
 
     try:
-        # Add user to the current transaction
         db.add(user)
-
-        # Generate user ID without committing
         db.flush()
 
-        # Record successful registration
+        otp = create_otp(
+            db=db,
+            user_id=user.id,
+            purpose="email_verification",
+        )
+
         log_audit_event(
             db=db,
             action=AuditEvents.USER_REGISTERED,
@@ -83,20 +95,18 @@ def register_user(
             resource_type="user",
             resource_id=str(user.id),
             details={
-                "message": "New user registered successfully"
+                "message": "User registered; email verification pending"
             },
             ip_address=request.client.host if request.client else None
         )
 
-        # Commit user and audit event together
         db.commit()
         db.refresh(user)
 
     except IntegrityError:
         db.rollback()
-
         raise HTTPException(
-            status_code=409,
+            status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists."
         )
 
@@ -104,7 +114,378 @@ def register_user(
         db.rollback()
         raise
 
+    try:
+        send_otp_email(
+            to_email=user.email,
+            otp=otp,
+            purpose="email_verification",
+        )
+
+    except EmailDeliveryError:
+        try:
+            invalidate_otp(
+                db=db,
+                user_id=user.id,
+                purpose="email_verification",
+                plain_otp=otp,
+            )
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            raise
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Your account was created, but the verification email "
+                "could not be sent. Please request another OTP later."
+            ),
+        )
+
     return user
+
+
+
+
+@router.post("/verify-email")
+@limiter.limit("10/minute")
+def verify_email(
+    request: Request,
+    verification_request: OTPVerificationRequest,
+    db: Session = Depends(get_db),
+):
+    email = verification_request.email.strip().lower()
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification OTP.",
+        )
+
+    if user.email_verified:
+        return {
+            "message": "Email address is already verified."
+        }
+
+    try:
+        is_valid = verify_and_consume_otp(
+            db=db,
+            user_id=user.id,
+            purpose="email_verification",
+            plain_otp=verification_request.otp,
+        )
+
+        if not is_valid:
+            log_audit_event(
+                db=db,
+                action=AuditEvents.EMAIL_VERIFICATION_FAILED,
+                user_id=user.id,
+                resource_type="authentication",
+                resource_id=str(user.id),
+                details={
+                    "reason": "invalid_or_expired_otp"
+                },
+                ip_address=request.client.host if request.client else None,
+            )
+
+            # Commit failed attempts and OTP consumption.
+            db.commit()
+
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired verification OTP.",
+            )
+
+        user.email_verified = True
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.EMAIL_VERIFICATION_SUCCESS,
+            user_id=user.id,
+            resource_type="authentication",
+            resource_id=str(user.id),
+            details={
+                "message": "Email address verified successfully"
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+
+        db.commit()
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "Email address verified successfully."
+    }
+
+
+@router.post("/resend-verification")
+@limiter.limit("3/hour")
+def resend_verification(
+    request: Request,
+    resend_request: ResendOTPRequest,
+    db: Session = Depends(get_db),
+):
+    email = resend_request.email.strip().lower()
+
+    generic_response = {
+        "message": (
+            "If the account exists and requires verification, "
+            "a verification email will be sent."
+        )
+    }
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None or user.email_verified:
+        return generic_response
+
+    try:
+        otp = create_otp(
+            db=db,
+            user_id=user.id,
+            purpose="email_verification",
+        )
+
+        db.commit()
+
+    except OTPRateLimitError:
+        db.rollback()
+        return generic_response
+
+    except Exception:
+        db.rollback()
+        raise
+
+    try:
+        send_otp_email(
+            to_email=user.email,
+            otp=otp,
+            purpose="email_verification",
+        )
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.EMAIL_VERIFICATION_OTP_SENT,
+            user_id=user.id,
+            resource_type="authentication",
+            resource_id=str(user.id),
+            details={
+                "message": "Email verification OTP sent"
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+
+        db.commit()
+
+    except EmailDeliveryError:
+        try:
+            invalidate_otp(
+                db=db,
+                user_id=user.id,
+                purpose="email_verification",
+                plain_otp=otp,
+            )
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            raise
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to send verification email. Please try again later.",
+        )
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return generic_response
+
+
+
+@router.post("/forgot-password")
+@limiter.limit("3/hour")
+def forgot_password(
+    request: Request,
+    forgot_request: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    email = forgot_request.email.strip().lower()
+
+    generic_response = {
+        "message": (
+            "If an eligible account exists, "
+            "a password-reset email will be sent."
+        )
+    }
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None or not user.is_active or not user.email_verified:
+        return generic_response
+
+    try:
+        otp = create_otp(
+            db=db,
+            user_id=user.id,
+            purpose="password_reset",
+        )
+
+        db.commit()
+
+    except OTPRateLimitError:
+        db.rollback()
+        return generic_response
+
+    except Exception:
+        db.rollback()
+        raise
+
+    try:
+        send_otp_email(
+            to_email=user.email,
+            otp=otp,
+            purpose="password_reset",
+        )
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.PASSWORD_RESET_OTP_SENT,
+            user_id=user.id,
+            resource_type="authentication",
+            resource_id=str(user.id),
+            details={
+                "message": "Password reset OTP sent"
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+
+        db.commit()
+
+    except EmailDeliveryError:
+        try:
+            invalidate_otp(
+                db=db,
+                user_id=user.id,
+                purpose="password_reset",
+                plain_otp=otp,
+            )
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            raise
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to send the password-reset email. Please try again later.",
+        )
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return generic_response
+
+
+
+@router.post("/reset-password")
+@limiter.limit("5/minute")
+def reset_password(
+    request: Request,
+    reset_request: PasswordResetRequest,
+    db: Session = Depends(get_db),
+):
+    email = reset_request.email.strip().lower()
+
+    user = db.scalar(
+        select(User)
+        .where(User.email == email)
+        .with_for_update()
+    )
+
+    if user is None or not user.is_active or not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password-reset OTP.",
+        )
+
+    try:
+        is_valid = verify_and_consume_otp(
+            db=db,
+            user_id=user.id,
+            purpose="password_reset",
+            plain_otp=reset_request.otp,
+        )
+
+        if not is_valid:
+            log_audit_event(
+                db=db,
+                action=AuditEvents.PASSWORD_RESET_FAILED,
+                user_id=user.id,
+                resource_type="authentication",
+                resource_id=str(user.id),
+                details={
+                    "reason": "invalid_or_expired_otp"
+                },
+                ip_address=request.client.host if request.client else None,
+            )
+
+            db.commit()
+
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired password-reset OTP.",
+            )
+
+        user.hashed_password = hash_password(
+            reset_request.new_password
+        )
+
+        # Revoke all previously issued access tokens.
+        user.token_version += 1
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.PASSWORD_RESET_SUCCESS,
+            user_id=user.id,
+            resource_type="authentication",
+            resource_id=str(user.id),
+            details={
+                "message": "Password reset successfully"
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+
+        db.commit()
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "Password reset successfully. Please sign in again."
+    }
+
 
 
 @router.post(
@@ -171,9 +552,37 @@ def login_user(
             detail="User account is inactive."
         )
 
-    # Case 3: Successful login
+    
+    # Case 3: Email not verified
+    if not user.email_verified:
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.LOGIN_BLOCKED,
+            user_id=user.id,
+            resource_type="authentication",
+            resource_id=str(user.id),
+            details={
+                "reason": "email_not_verified"
+            },
+            ip_address=request.client.host if request.client else None
+        )
+
+        db.commit()
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EMAIL_NOT_VERIFIED",
+                "message": "Please verify your email address before signing in."
+            }
+        )
+
+
+    # Case 4: Successful login
     access_token = create_access_token(
-        user_id=user.id
+    user_id=user.id,
+    token_version=user.token_version
     )
 
     log_audit_event(

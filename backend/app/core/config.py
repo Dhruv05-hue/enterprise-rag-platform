@@ -49,6 +49,18 @@ class Settings(BaseSettings):
         le=1440,
     )
 
+        # Brevo transactional email
+    brevo_api_key: str | None = None
+    brevo_sender_email: str | None = None
+    brevo_sender_name: str = "Enterprise RAG Platform"
+
+    # OTP security
+    otp_hash_secret: str
+    otp_expiry_minutes: int = 10
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 60
+    otp_max_sends_per_hour: int = 5
+
     # Redis
     redis_url: str = "redis://localhost:6379/0"
     test_redis_url: str = "redis://localhost:6379/1"

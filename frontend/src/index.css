@@ -1,0 +1,510 @@
+
+@import "tailwindcss";
+
+/* =========================================
+   NORTHSTAR — GLOBAL DESIGN SYSTEM
+========================================= */
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  color: #f8faff;
+  background: #050816;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  font-optical-sizing: auto;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: #050816;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#root {
+  min-height: 100vh;
+  width: 100%;
+}
+
+::selection {
+  color: #ffffff;
+  background: #496be8;
+}
+
+/* Accessible keyboard focus */
+
+:focus-visible {
+  outline: 2px solid #91aaff;
+  outline-offset: 3px;
+}
+
+/* Reduced motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — GLOBAL TOAST NOTIFICATIONS
+========================================= */
+
+.toast-notification {
+  position: fixed;
+  top: 26px;
+  right: 26px;
+  z-index: 9999;
+
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+
+  width: min(410px, calc(100vw - 32px));
+  padding: 19px 18px;
+
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+
+  background: rgba(13, 22, 43, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+
+  box-shadow:
+    0 18px 55px rgba(0, 0, 0, 0.38),
+    0 0 25px rgba(100, 145, 255, 0.08);
+
+  animation: toast-enter 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.toast-icon {
+  display: grid;
+  place-items: center;
+
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+
+  border-radius: 11px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.toast-content {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.toast-content strong {
+  display: block;
+  margin-bottom: 5px;
+
+  color: #f5f8ff;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.1px;
+}
+
+.toast-content p {
+  margin: 0;
+  color: #aebedb;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.toast-close {
+  display: grid;
+  place-items: center;
+
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+
+  background: transparent;
+  color: #8292af;
+  font-size: 22px;
+  line-height: 1;
+
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.toast-close:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+/* Success */
+
+.toast-success {
+  border-left: 3px solid #36d6a0;
+}
+
+.toast-success .toast-icon {
+  background: rgba(54, 214, 160, 0.13);
+  color: #52e6b4;
+}
+
+/* Error */
+
+.toast-error {
+  border-left: 3px solid #ff657c;
+}
+
+.toast-error .toast-icon {
+  background: rgba(255, 101, 124, 0.13);
+  color: #ff8497;
+}
+
+/* Warning */
+
+.toast-warning {
+  border-left: 3px solid #f6b94b;
+}
+
+.toast-warning .toast-icon {
+  background: rgba(246, 185, 75, 0.13);
+  color: #ffca70;
+}
+
+/* Information */
+
+.toast-info {
+  border-left: 3px solid #65a5ff;
+}
+
+.toast-info .toast-icon {
+  background: rgba(101, 165, 255, 0.13);
+  color: #85b8ff;
+}
+
+/* Entrance animation */
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(25px, -8px, 0) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Mobile layout */
+
+@media (max-width: 600px) {
+  .toast-notification {
+    top: 14px;
+    right: 12px;
+    width: calc(100vw - 24px);
+    padding: 16px 14px;
+  }
+}
+
+/* Reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-notification {
+    animation: none;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — ENHANCED TOAST NOTIFICATIONS
+========================================= */
+
+.toast-notification {
+  top: 28px;
+  right: 28px;
+
+  width: min(460px, calc(100vw - 32px));
+  min-height: 100px;
+  padding: 22px;
+
+  background: linear-gradient(
+    135deg,
+    rgba(17, 34, 57, 0.99),
+    rgba(10, 20, 38, 0.99)
+  );
+
+  border: 1px solid rgba(255, 255, 255, 0.17);
+  border-left-width: 5px;
+  border-radius: 18px;
+
+  box-shadow:
+    0 22px 65px rgba(0, 0, 0, 0.55),
+    0 0 35px rgba(54, 214, 160, 0.13);
+
+  animation: toast-enter-prominent 500ms cubic-bezier(
+    0.16, 1, 0.3, 1
+  ) both;
+}
+
+.toast-success {
+  border-left-color: #36e6a8;
+  background: linear-gradient(
+    135deg,
+    rgba(12, 48, 44, 0.99),
+    rgba(10, 27, 39, 0.99)
+  );
+
+  box-shadow:
+    0 22px 65px rgba(0, 0, 0, 0.5),
+    0 0 35px rgba(54, 230, 168, 0.18);
+}
+
+.toast-success .toast-icon {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+
+  border-radius: 50%;
+
+  background: rgba(54, 230, 168, 0.17);
+  border: 1px solid rgba(54, 230, 168, 0.45);
+
+  color: #55ffc0;
+  font-size: 22px;
+
+  box-shadow: 0 0 20px rgba(54, 230, 168, 0.15);
+}
+
+.toast-content strong {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.toast-content p {
+  margin-top: 6px;
+  color: #c2d5d2;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.toast-close {
+  width: 30px;
+  height: 30px;
+  flex-basis: 30px;
+  font-size: 24px;
+}
+
+@keyframes toast-enter-prominent {
+  0% {
+    opacity: 0;
+    transform: translate3d(35px, -15px, 0) scale(0.94);
+  }
+
+  65% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.01);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (max-width: 600px) {
+  .toast-notification {
+    top: 16px;
+    right: 12px;
+    width: calc(100vw - 24px);
+    min-height: 90px;
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-notification {
+    animation: none;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — PREMIUM SESSION EXPIRY TOAST
+========================================= */
+
+.toast-notification.toast-warning {
+  position: fixed;
+  top: 28px;
+  right: 28px;
+  z-index: 99999;
+
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+
+  width: min(460px, calc(100vw - 32px));
+  min-height: 112px;
+  padding: 22px;
+
+  overflow: hidden;
+
+  background: linear-gradient(
+    135deg,
+    rgba(35, 30, 20, 0.98),
+    rgba(17, 23, 36, 0.99)
+  );
+
+  border: 1px solid rgba(246, 185, 75, 0.3);
+  border-left: 4px solid #f6b94b;
+  border-radius: 17px;
+
+  box-shadow:
+    0 22px 65px rgba(0, 0, 0, 0.55),
+    0 0 35px rgba(246, 185, 75, 0.10);
+
+  animation: northstar-warning-enter 450ms
+    cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toast-warning::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 1px;
+
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 210, 120, 0.55),
+    transparent
+  );
+}
+
+.toast-warning .toast-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+
+  display: grid;
+  place-items: center;
+
+  border: 1px solid rgba(246, 185, 75, 0.35);
+  border-radius: 13px;
+
+  background: rgba(246, 185, 75, 0.12);
+  color: #ffcb73;
+
+  font-size: 23px;
+  font-weight: 800;
+
+  box-shadow: 0 0 22px rgba(246, 185, 75, 0.12);
+}
+
+.toast-warning .toast-content {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.toast-warning .toast-content strong {
+  display: block;
+  margin-bottom: 7px;
+
+  color: #fff7e8;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: 0.1px;
+}
+
+.toast-warning .toast-content p {
+  margin: 0;
+
+  color: #c9c4b7;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.toast-warning .toast-close {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+
+  border-radius: 9px;
+  color: #b6a88c;
+  font-size: 23px;
+}
+
+.toast-warning .toast-close:hover {
+  background: rgba(246, 185, 75, 0.12);
+  color: #ffffff;
+}
+
+@keyframes northstar-warning-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(35px, -12px, 0) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (max-width: 600px) {
+  .toast-notification.toast-warning {
+    top: 16px;
+    right: 12px;
+    width: calc(100vw - 24px);
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-notification.toast-warning {
+    animation: none;
+  }
+}
+

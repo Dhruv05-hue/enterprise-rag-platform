@@ -22,7 +22,9 @@ from app.database.dependencies import get_db
 from app.database.models import (
     Document,
     User,
-    DocumentStorageCleanup
+    Organization,
+    OrganizationMembership,
+    DocumentStorageCleanup,
 )
 
 from app.api.dependencies import get_current_user
@@ -570,6 +572,93 @@ def delete_document_endpoint(
             "pending" if cleanup_job_id else "not_required"
         )
     }
+
+
+
+# ============================================================
+# DOCUMENT PERMISSION CANDIDATES
+# ============================================================
+
+@router.get("/{document_id}/permission-candidates")
+def get_document_permission_candidates(
+    document_id: int,
+    email: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Step 1: Verify that the requester can manage this document.
+    document = get_authorized_document(
+        db=db,
+        document_id=document_id,
+        user_id=current_user.id,
+        required_permission="manage",
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found or access denied.",
+        )
+
+    # Step 2: Normalize the recipient email.
+    normalized_email = email.strip().lower()
+
+    if not normalized_email:
+        raise HTTPException(
+            status_code=422,
+            detail="Recipient email is required.",
+        )
+
+    # Step 3: Find an active, verified recipient.
+    candidate = db.scalar(
+        select(User).where(
+            User.email == normalized_email,
+            User.is_active.is_(True),
+            User.id != current_user.id,
+        )
+    )
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No eligible user found with this email.",
+        )
+
+    # Step 4: For organization documents, verify current membership.
+    if document.ownership_type == "organization":
+        organization_is_active = db.scalar(
+            select(Organization.id).where(
+                Organization.id == document.organization_id,
+                Organization.is_active.is_(True),
+            )
+        )
+
+        if organization_is_active is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Organization is not active.",
+            )
+
+        membership = db.scalar(
+            select(OrganizationMembership.id).where(
+                OrganizationMembership.user_id == candidate.id,
+                OrganizationMembership.organization_id
+                == document.organization_id,
+            )
+        )
+
+        if membership is None:
+            raise HTTPException(
+                status_code=404,
+                detail="User is not a member of this organization.",
+            )
+
+    # Step 5: Return only the information needed by the frontend.
+    return {
+        "id": candidate.id,
+        "email": candidate.email,
+    }
+
 
 
 # ============================================================

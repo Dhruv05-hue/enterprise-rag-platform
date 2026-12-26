@@ -1,5 +1,13 @@
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
+from app.core.config import settings
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +20,7 @@ from app.ingestion.email_service import (
     send_otp_email,
     EmailDeliveryError,
 )
+from app.security.csrf_service import create_csrf_token
 from app.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
@@ -488,6 +497,7 @@ def reset_password(
 
 
 
+
 @router.post(
     "/login",
     response_model=TokenResponse
@@ -495,6 +505,7 @@ def reset_password(
 @limiter.limit("5/minute")
 def login_user(
     request: Request,
+    response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
@@ -552,7 +563,6 @@ def login_user(
             detail="User account is inactive."
         )
 
-    
     # Case 3: Email not verified
     if not user.email_verified:
 
@@ -578,11 +588,10 @@ def login_user(
             }
         )
 
-
     # Case 4: Successful login
     access_token = create_access_token(
-    user_id=user.id,
-    token_version=user.token_version
+        user_id=user.id,
+        token_version=user.token_version
     )
 
     log_audit_event(
@@ -599,10 +608,40 @@ def login_user(
 
     db.commit()
 
+        # Set HttpOnly authentication cookie.
+    cookie_max_age = settings.access_token_expire_minutes * 60
+
+    response.set_cookie(
+        key=settings.auth_cookie_name,
+        value=access_token,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        max_age=cookie_max_age,
+        path=settings.auth_cookie_path,
+        domain=settings.auth_cookie_domain,
+    )
+
+    # Generate a CSRF token bound to this authentication session.
+    csrf_token = create_csrf_token(access_token)
+
+    # Set CSRF cookie accessible to the frontend.
+    response.set_cookie(
+        key=settings.csrf_cookie_name,
+        value=csrf_token,
+        httponly=False,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        max_age=cookie_max_age,
+        path=settings.auth_cookie_path,
+        domain=settings.auth_cookie_domain,
+    )
+
     return {
         "access_token": access_token,
         "token_type": "bearer"
     }
+
 
 
 @router.get(
@@ -614,3 +653,31 @@ def get_user_profile(
 ):
 
     return current_user
+
+
+@router.post("/logout")
+def logout_user(response: Response):
+
+    # Clear the HttpOnly authentication cookie.
+    response.delete_cookie(
+        key=settings.auth_cookie_name,
+        path=settings.auth_cookie_path,
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        httponly=True,
+        samesite=settings.auth_cookie_samesite,
+    )
+
+    # Clear the frontend-readable CSRF cookie.
+    response.delete_cookie(
+        key=settings.csrf_cookie_name,
+        path=settings.auth_cookie_path,
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        httponly=False,
+        samesite=settings.auth_cookie_samesite,
+    )
+
+    return {
+        "message": "Logged out successfully."
+    }

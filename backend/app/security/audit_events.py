@@ -15,7 +15,7 @@ class AuditEvents:
     LOGIN_FAILED = "auth.login_failed"
     LOGIN_BLOCKED = "auth.login_blocked"
 
-        # Email verification events
+    # Email verification events
     EMAIL_VERIFICATION_OTP_SENT = "auth.email_verification_otp_sent"
     EMAIL_VERIFICATION_SUCCESS = "auth.email_verification_success"
     EMAIL_VERIFICATION_FAILED = "auth.email_verification_failed"
@@ -37,6 +37,8 @@ class AuditEvents:
 
     # Organization events
     ORGANIZATION_CREATED = "organization.created"
+    ORGANIZATION_NAME_UPDATED = "organization.name_updated"
+    ORGANIZATION_DEACTIVATED = "organization.deactivated"
     ORGANIZATION_MEMBER_ADDED = "organization.member_added"
     ORGANIZATION_MEMBER_ROLE_UPDATED = "organization.member_role_updated"
     ORGANIZATION_MEMBER_REMOVED = "organization.member_removed"

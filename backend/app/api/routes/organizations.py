@@ -1,19 +1,28 @@
 
-from fastapi import Request
-from app.security.audit_service import log_audit_event
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from datetime import datetime
-from fastapi import Query
-
-from app.schemas.audit import AuditLogListResponse
-from app.security.audit_query_service import get_organization_audit_logs
-from app.security.audit_events import AuditEvents
 
 from app.api.dependencies import get_current_user
 from app.database.dependencies import get_db
 from app.database.models import User, OrganizationMembership
+
+from app.ingestion.organization_service import (
+    create_organization,
+    list_user_organizations,
+    get_organization_settings,
+    update_organization_name,
+    deactivate_organization,
+)
 
 from app.ingestion.organization_membership_service import (
     add_organization_member,
@@ -22,17 +31,22 @@ from app.ingestion.organization_membership_service import (
     remove_organization_member,
 )
 
-from app.ingestion.organization_service import (
-    create_organization,
-)
-
 from app.schemas.organization import (
     OrganizationCreateRequest,
     OrganizationResponse,
+    OrganizationListItemResponse,
+    OrganizationSettingsResponse,
+    OrganizationNameUpdateRequest,
     OrganizationMemberAddRequest,
     OrganizationMemberRoleUpdateRequest,
     OrganizationMemberResponse,
 )
+
+from app.schemas.audit import AuditLogListResponse
+
+from app.security.audit_service import log_audit_event
+from app.security.audit_query_service import get_organization_audit_logs
+from app.security.audit_events import AuditEvents
 
 from app.security.organization_permission_service import (
     get_organization_role,
@@ -44,6 +58,24 @@ router = APIRouter(
     prefix="/organizations",
     tags=["Organizations"],
 )
+
+
+# ============================================================
+# LIST USER ORGANIZATIONS
+# ============================================================
+
+@router.get(
+    "/",
+    response_model=list[OrganizationListItemResponse],
+)
+def list_user_organizations_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return list_user_organizations(
+        db=db,
+        user_id=current_user.id,
+    )
 
 
 # ============================================================
@@ -61,7 +93,6 @@ def create_organization_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     try:
         organization = create_organization(
             db=db,
@@ -107,6 +138,200 @@ def create_organization_endpoint(
 
 
 # ============================================================
+# ORGANIZATION SETTINGS - VIEW
+# ============================================================
+
+@router.get(
+    "/{organization_id}/settings",
+    response_model=OrganizationSettingsResponse,
+)
+def get_organization_settings_endpoint(
+    organization_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return get_organization_settings(
+            db=db,
+            organization_id=organization_id,
+            user_id=current_user.id,
+        )
+
+    except LookupError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# ORGANIZATION SETTINGS - UPDATE NAME
+# OWNER ONLY
+# ============================================================
+
+@router.patch(
+    "/{organization_id}/settings",
+    response_model=OrganizationSettingsResponse,
+)
+def update_organization_settings_endpoint(
+    organization_id: int,
+    request: OrganizationNameUpdateRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    role = get_organization_role(
+        db=db,
+        user_id=current_user.id,
+        organization_id=organization_id,
+    )
+
+    if role != "owner":
+        raise HTTPException(
+            status_code=404,
+            detail="Organization not found or access denied.",
+        )
+
+    try:
+        organization = update_organization_name(
+            db=db,
+            organization_id=organization_id,
+            name=request.name,
+        )
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.ORGANIZATION_NAME_UPDATED,
+            user_id=current_user.id,
+            organization_id=organization_id,
+            resource_type="organization",
+            resource_id=str(organization_id),
+            details={
+                "new_name": organization.name,
+                "message": "Organization name updated successfully",
+            },
+            ip_address=(
+                http_request.client.host
+                if http_request.client else None
+            ),
+        )
+
+        db.commit()
+
+        return get_organization_settings(
+            db=db,
+            organization_id=organization_id,
+            user_id=current_user.id,
+        )
+
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Unable to update organization.",
+        ) from error
+
+
+# ============================================================
+# ORGANIZATION SETTINGS - DEACTIVATE
+# OWNER ONLY
+# ============================================================
+
+@router.delete(
+    "/{organization_id}",
+)
+def deactivate_organization_endpoint(
+    organization_id: int,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    role = get_organization_role(
+        db=db,
+        user_id=current_user.id,
+        organization_id=organization_id,
+    )
+
+    if role != "owner":
+        raise HTTPException(
+            status_code=404,
+            detail="Organization not found or access denied.",
+        )
+
+    try:
+        organization = deactivate_organization(
+            db=db,
+            organization_id=organization_id,
+        )
+
+        log_audit_event(
+            db=db,
+            action=AuditEvents.ORGANIZATION_DEACTIVATED,
+            user_id=current_user.id,
+            organization_id=organization_id,
+            resource_type="organization",
+            resource_id=str(organization_id),
+            details={
+                "organization_name": organization.name,
+                "message": "Organization deactivated successfully",
+            },
+            ip_address=(
+                http_request.client.host
+                if http_request.client else None
+            ),
+        )
+
+        db.commit()
+
+        return {
+            "message": "Organization deactivated successfully.",
+            "organization_id": organization_id,
+            "is_active": False,
+        }
+
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Unable to deactivate organization.",
+        ) from error
+
+
+# ============================================================
 # ADD ORGANIZATION MEMBER
 # ============================================================
 
@@ -118,7 +343,6 @@ def add_member_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     if not can_manage_organization_members(
         db, current_user.id, organization_id
     ):
@@ -206,7 +430,6 @@ def get_members_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     role = get_organization_role(
         db=db,
         user_id=current_user.id,
@@ -238,7 +461,6 @@ def update_member_role_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     if not can_manage_organization_members(
         db, current_user.id, organization_id
     ):
@@ -345,7 +567,6 @@ def remove_member_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     if not can_manage_organization_members(
         db, current_user.id, organization_id
     ):
@@ -457,7 +678,6 @@ def get_organization_audit_logs_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-
     role = get_organization_role(
         db=db,
         user_id=current_user.id,

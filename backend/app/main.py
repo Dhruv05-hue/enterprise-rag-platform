@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
-
+import secrets
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
@@ -20,9 +20,13 @@ from app.database.session import (
     engine,
     dispose_database_engines,
 )
+from app.security.csrf_service import verify_csrf_token
 
 from app.api.routes.organizations import router as organizations_router
 from app.api.routes.documents import router as documents_router
+from app.api.routes.organization_documents import (
+    router as organization_documents_router,
+)
 from app.api.routes.rag import router as rag_router
 from app.api.routes.auth import router as auth_router
 
@@ -167,17 +171,101 @@ MAX_API_REQUEST_SIZE = 1 * 1024 * 1024
 
 
 # --------------------------------------------------
+# CSRF PROTECTION MIDDLEWARE
+# --------------------------------------------------
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+PUBLIC_AUTH_PATHS = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/verify-email",
+    "/api/v1/auth/resend-verification",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password",
+}
+
+TRUSTED_ORIGINS = {
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+}
+
+
+@app.middleware("http")
+async def csrf_protection_middleware(request: Request, call_next):
+
+    if request.method in SAFE_METHODS:
+        return await call_next(request)
+
+    origin = request.headers.get("origin")
+
+    # Reject browser requests from untrusted origins.
+    if origin is not None and origin not in TRUSTED_ORIGINS:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Invalid request origin."}
+        )
+
+    # Public authentication workflows do not require an existing session's CSRF token.
+    # Origin validation above still applies.
+    if request.url.path in PUBLIC_AUTH_PATHS:
+        return await call_next(request)
+
+    auth_token = request.cookies.get(settings.auth_cookie_name)
+
+    # Bearer-only or unauthenticated requests do not use cookie CSRF.
+    if not auth_token:
+        return await call_next(request)
+
+    # Cookie-authenticated requests must have a trusted origin.
+    if origin not in TRUSTED_ORIGINS:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Request origin is required."}
+        )
+
+    csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
+    csrf_header = request.headers.get(settings.csrf_header_name)
+
+    if not csrf_cookie or not csrf_header:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "CSRF token missing."}
+        )
+
+    if not secrets.compare_digest(csrf_cookie, csrf_header):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "CSRF token mismatch."}
+        )
+
+    if not verify_csrf_token(csrf_header, auth_token):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Invalid CSRF token."}
+        )
+
+    return await call_next(request)
+
+
+# --------------------------------------------------
 # SECURITY MIDDLEWARE
 # --------------------------------------------------
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
 
-    if request.url.path == "/api/v1/documents/upload":
+    if (
+        request.url.path == "/api/v1/documents/upload"
+        or (
+            request.url.path.startswith("/api/v1/organizations/")
+            and request.url.path.endswith("/documents/upload")
+        )
+    ):
         max_size = MAX_UPLOAD_REQUEST_SIZE
     else:
         max_size = MAX_API_REQUEST_SIZE
 
+    # Read Content-Length for every request.
     content_length = request.headers.get("content-length")
 
     if content_length:
@@ -206,6 +294,7 @@ async def security_middleware(request: Request, call_next):
     )
 
     return response
+
 
 
 # --------------------------------------------------
@@ -265,7 +354,7 @@ app.include_router(documents_router, prefix="/api/v1")
 app.include_router(rag_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(organizations_router, prefix="/api/v1")
-
+app.include_router(organization_documents_router,prefix="/api/v1",)
 
 # --------------------------------------------------
 # ROOT ENDPOINT

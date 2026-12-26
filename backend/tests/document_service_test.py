@@ -646,3 +646,252 @@ def test_generate_and_save_embeddings_without_chunks(
 
     assert result == 0
     mock_generate.assert_not_called()
+
+
+
+# --------------------------------------------------
+# Organization document creation tests
+# --------------------------------------------------
+
+def create_test_organization(db):
+    from app.database.models import Organization
+
+    unique_id = uuid.uuid4().hex
+
+    organization = Organization(
+        name=f"Document Test Organization {unique_id}",
+        slug=f"document-test-{unique_id}",
+        is_active=True,
+    )
+
+    db.add(organization)
+    db.flush()
+
+    return organization
+
+
+def test_create_organization_document_success(test_db_session):
+    db = test_db_session
+
+    user = create_test_user(db)
+    organization = create_test_organization(db)
+
+    file_bytes = b"organization PDF content"
+    expected_hash = hashlib.sha256(file_bytes).hexdigest()
+
+    with patch.object(
+        document_service,
+        "save_document",
+        return_value="mock/storage/org-document.pdf",
+    ) as mock_save:
+
+        document = document_service.create_document(
+            db=db,
+            filename="org-document.pdf",
+            file_bytes=file_bytes,
+            organization_id=organization.id,
+            uploaded_by_user_id=user.id,
+        )
+
+    assert document.filename == "org-document.pdf"
+    assert document.sha256 == expected_hash
+    assert document.file_size == len(file_bytes)
+    assert document.status == "uploaded"
+    assert document.ownership_type == "organization"
+    assert document.owner_user_id is None
+    assert document.organization_id == organization.id
+    assert document.uploaded_by_user_id == user.id
+    assert document.access_scope == "organization"
+    assert document.id is not None
+
+    mock_save.assert_called_once_with(file_bytes)
+
+
+def test_create_organization_document_rejects_duplicate(
+    test_db_session,
+):
+    db = test_db_session
+
+    user = create_test_user(db)
+    organization = create_test_organization(db)
+
+    file_bytes = b"duplicate organization PDF"
+
+    with patch.object(
+        document_service,
+        "save_document",
+        return_value="mock/storage/org-original.pdf",
+    ):
+        document_service.create_document(
+            db=db,
+            filename="original.pdf",
+            file_bytes=file_bytes,
+            organization_id=organization.id,
+            uploaded_by_user_id=user.id,
+        )
+
+    with patch.object(
+        document_service,
+        "save_document",
+    ) as mock_save:
+
+        with pytest.raises(
+            document_service.DuplicateDocumentError,
+            match="already been uploaded",
+        ):
+            document_service.create_document(
+                db=db,
+                filename="duplicate.pdf",
+                file_bytes=file_bytes,
+                organization_id=organization.id,
+                uploaded_by_user_id=user.id,
+            )
+
+    mock_save.assert_not_called()
+
+
+def test_same_document_allowed_in_different_organizations(
+    test_db_session,
+):
+    db = test_db_session
+
+    user = create_test_user(db)
+
+    organization_one = create_test_organization(db)
+    organization_two = create_test_organization(db)
+
+    file_bytes = b"shared organization PDF"
+
+    with patch.object(
+        document_service,
+        "save_document",
+        side_effect=[
+            "mock/storage/org-one.pdf",
+            "mock/storage/org-two.pdf",
+        ],
+    ):
+        first_document = document_service.create_document(
+            db=db,
+            filename="document.pdf",
+            file_bytes=file_bytes,
+            organization_id=organization_one.id,
+            uploaded_by_user_id=user.id,
+        )
+
+        second_document = document_service.create_document(
+            db=db,
+            filename="document.pdf",
+            file_bytes=file_bytes,
+            organization_id=organization_two.id,
+            uploaded_by_user_id=user.id,
+        )
+
+    assert first_document.sha256 == second_document.sha256
+    assert first_document.organization_id == organization_one.id
+    assert second_document.organization_id == organization_two.id
+    assert first_document.id != second_document.id
+
+
+@pytest.mark.parametrize(
+    "owner_user_id,organization_id,uploaded_by_user_id",
+    [
+        (None, None, None),
+        (1, 1, 1),
+    ],
+)
+def test_create_document_rejects_invalid_ownership_combination(
+    test_db_session,
+    owner_user_id,
+    organization_id,
+    uploaded_by_user_id,
+):
+    with pytest.raises(
+        ValueError,
+        match="Exactly one ownership type",
+    ):
+        document_service.create_document(
+            db=test_db_session,
+            filename="invalid.pdf",
+            file_bytes=b"invalid content",
+            owner_user_id=owner_user_id,
+            organization_id=organization_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+        )
+
+
+def test_create_organization_document_rejects_invalid_organization_id(
+    test_db_session,
+):
+    with pytest.raises(
+        ValueError,
+        match="Invalid organization ID",
+    ):
+        document_service.create_document(
+            db=test_db_session,
+            filename="invalid.pdf",
+            file_bytes=b"invalid content",
+            organization_id=0,
+            uploaded_by_user_id=1,
+        )
+
+
+@pytest.mark.parametrize(
+    "uploader_id",
+    [None, 0, -1],
+)
+def test_create_organization_document_rejects_invalid_uploader(
+    test_db_session,
+    uploader_id,
+):
+    with pytest.raises(
+        ValueError,
+        match="Invalid uploader user ID",
+    ):
+        document_service.create_document(
+            db=test_db_session,
+            filename="invalid.pdf",
+            file_bytes=b"invalid content",
+            organization_id=1,
+            uploaded_by_user_id=uploader_id,
+        )
+
+
+def test_organization_document_cleans_storage_if_flush_fails(
+    test_db_session,
+):
+    db = test_db_session
+
+    user = create_test_user(db)
+    organization = create_test_organization(db)
+
+    with (
+        patch.object(
+            document_service,
+            "save_document",
+            return_value="mock/storage/org-failure.pdf",
+        ),
+        patch.object(
+            document_service,
+            "delete_document",
+        ) as mock_delete,
+        patch.object(
+            db,
+            "flush",
+            side_effect=RuntimeError("Database insertion failed"),
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Database insertion failed",
+        ):
+            document_service.create_document(
+                db=db,
+                filename="failure.pdf",
+                file_bytes=b"failure content",
+                organization_id=organization.id,
+                uploaded_by_user_id=user.id,
+            )
+
+    mock_delete.assert_called_once_with(
+        "mock/storage/org-failure.pdf"
+    )

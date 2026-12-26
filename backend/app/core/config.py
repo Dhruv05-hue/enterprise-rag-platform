@@ -49,6 +49,16 @@ class Settings(BaseSettings):
         le=1440,
     )
 
+        # Authentication cookie settings
+    auth_cookie_name: str = "access_token"
+    auth_cookie_secure: bool = False
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    auth_cookie_path: str = "/"
+    auth_cookie_domain: str | None = None
+        # CSRF protection settings
+    csrf_cookie_name: str = "csrf_token"
+    csrf_header_name: str = "X-CSRF-Token"
+
         # Brevo transactional email
     brevo_api_key: str | None = None
     brevo_sender_email: str | None = None
@@ -88,6 +98,20 @@ class Settings(BaseSettings):
             if self.debug:
                 raise ValueError(
                     "DEBUG must be False in production."
+                )
+
+                        # Authentication cookie security
+            if not self.auth_cookie_secure:
+                raise ValueError(
+                    "Authentication cookies must use Secure=True in production."
+                )
+
+            if (
+                self.auth_cookie_samesite == "none"
+                and not self.auth_cookie_secure
+            ):
+                raise ValueError(
+                    "SameSite=None requires Secure=True."
                 )
 
             # Validate production database host

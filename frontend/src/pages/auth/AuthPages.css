@@ -1,0 +1,418 @@
+
+/* Reuse the established Northstar design */
+@import "./LoginPage.css";
+
+/* Registration-specific layout */
+
+.auth-registration-panel {
+  width: 100%;
+  max-width: 100%;
+}
+
+.auth-registration-panel .auth-panel-heading {
+  margin-bottom: 35px;
+}
+
+.auth-registration-content {
+  max-width: 1120px;
+}
+
+.auth-registration-content .auth-form-column {
+  max-width: 460px;
+}
+
+.auth-registration-content .auth-product-column {
+  max-width: 430px;
+}
+
+.auth-registration-content .auth-form {
+  gap: 19px;
+}
+
+.auth-registration-panel .auth-panel-bottom {
+  display: none;
+}
+
+.auth-registration-panel .auth-footer {
+  min-height: 76px;
+}
+
+/* Responsive registration layout */
+
+@media (max-width: 850px) {
+  .auth-registration-panel {
+    padding: 38px 28px;
+  }
+
+  .auth-registration-content {
+    max-width: 540px;
+  }
+
+  .auth-registration-content .auth-form-column,
+  .auth-registration-content .auth-product-column {
+    max-width: 460px;
+  }
+}
+
+@media (max-width: 520px) {
+  .auth-registration-panel {
+    padding: 32px 20px;
+  }
+}
+
+
+
+/* =========================================
+   NORTHSTAR — EMAIL VERIFICATION
+========================================= */
+
+.auth-verification-panel {
+  width: 100%;
+  max-width: 100%;
+}
+
+.auth-verification-panel .auth-panel-heading {
+  margin-bottom: 30px;
+}
+
+.auth-verification-content {
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+}
+
+.auth-verification-icon {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  margin: 0 auto 28px;
+  border: 1px solid rgba(180, 207, 255, 0.3);
+  border-radius: 19px;
+  background: rgba(142, 180, 255, 0.13);
+  box-shadow: 0 0 30px rgba(92, 155, 255, 0.15);
+  color: #e2edff;
+  font-size: 30px;
+}
+
+.auth-verification-content .auth-form {
+  gap: 22px;
+}
+
+.auth-verification-email {
+  padding-left: 16px;
+}
+
+.auth-otp-input {
+  padding: 0 18px;
+  text-align: center;
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: 12px;
+}
+
+.auth-otp-input::placeholder {
+  color: #7185ad;
+  letter-spacing: 12px;
+}
+
+.auth-success {
+  padding: 13px 15px;
+  border: 1px solid rgba(109, 255, 202, 0.28);
+  border-radius: 10px;
+  background: rgba(20, 140, 105, 0.15);
+  color: #9dffdc;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.auth-resend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 26px;
+  color: #c0d0eb;
+  font-size: 13px;
+}
+
+.auth-resend-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #dce9ff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.auth-resend-button:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+.auth-resend-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.auth-back-link {
+  display: block;
+  width: fit-content;
+  margin: 28px auto 0;
+  color: #c4d7f7;
+  font-size: 13px;
+  transition: color 180ms ease;
+}
+
+.auth-back-link:hover {
+  color: #ffffff;
+}
+
+/* Responsive verification */
+
+@media (max-width: 850px) {
+  .auth-verification-content {
+    max-width: 500px;
+  }
+}
+
+@media (max-width: 520px) {
+  .auth-verification-icon {
+    width: 55px;
+    height: 55px;
+    margin-bottom: 22px;
+    font-size: 25px;
+  }
+
+  .auth-otp-input {
+    font-size: 22px;
+    letter-spacing: 9px;
+  }
+
+  .auth-otp-input::placeholder {
+    letter-spacing: 9px;
+  }
+
+  .auth-resend {
+    font-size: 12px;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — FORGOT PASSWORD
+========================================= */
+
+.auth-recovery-panel {
+  width: 100%;
+  max-width: 100%;
+}
+
+.auth-recovery-panel .auth-panel-heading {
+  margin-bottom: 30px;
+}
+
+.auth-recovery-content {
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+}
+
+.auth-recovery-content .auth-form {
+  gap: 22px;
+}
+
+.auth-recovery-content .auth-verification-icon {
+  margin-bottom: 28px;
+}
+
+.auth-recovery-panel .auth-panel-bottom {
+  display: none;
+}
+
+.auth-recovery-panel .auth-footer {
+  min-height: 76px;
+}
+
+/* Responsive recovery layout */
+
+@media (max-width: 520px) {
+  .auth-recovery-content {
+    max-width: 100%;
+  }
+
+  .auth-recovery-content .auth-verification-icon {
+    width: 55px;
+    height: 55px;
+    margin-bottom: 22px;
+    font-size: 25px;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — RESET PASSWORD
+========================================= */
+
+.auth-reset-panel {
+  width: 100%;
+  max-width: 100%;
+}
+
+.auth-reset-panel .auth-panel-heading {
+  margin-bottom: 30px;
+}
+
+.auth-reset-content {
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+}
+
+.auth-reset-content .auth-form {
+  gap: 18px;
+}
+
+.auth-reset-content .auth-verification-icon {
+  margin-bottom: 26px;
+}
+
+.auth-reset-panel .auth-panel-bottom {
+  display: none;
+}
+
+.auth-reset-panel .auth-footer {
+  min-height: 76px;
+}
+
+/* Success link styled as primary action */
+
+.auth-reset-login {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-decoration: none;
+}
+
+/* Responsive reset layout */
+
+@media (max-width: 520px) {
+  .auth-reset-content {
+    max-width: 100%;
+  }
+
+  .auth-reset-content .auth-verification-icon {
+    width: 55px;
+    height: 55px;
+    margin-bottom: 22px;
+    font-size: 25px;
+  }
+
+  .auth-reset-content .auth-form {
+    gap: 16px;
+  }
+}
+
+
+/* =========================================
+   NORTHSTAR — PROMINENT OTP COUNTDOWN
+========================================= */
+
+.auth-resend {
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 30px;
+}
+
+.auth-resend > span {
+  color: #dce8ff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.auth-resend-button {
+  min-width: 230px;
+  padding: 12px 20px;
+  border: 1px solid rgba(105, 166, 255, 0.4);
+  border-radius: 10px;
+  background: rgba(48, 105, 190, 0.2);
+  color: #a9caff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  transition: all 180ms ease;
+}
+
+.auth-resend-button:disabled {
+  border-color: rgba(115, 165, 255, 0.35);
+  background: rgba(48, 105, 190, 0.25);
+  color: #d3e4ff;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.auth-resend-button:not(:disabled) {
+  border-color: rgba(109, 255, 202, 0.4);
+  background: rgba(20, 140, 105, 0.17);
+  color: #a4ffdc;
+  cursor: pointer;
+}
+
+.auth-resend-button:not(:disabled):hover {
+  background: rgba(20, 140, 105, 0.3);
+  border-color: rgba(109, 255, 202, 0.7);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 520px) {
+  .auth-resend-button {
+    width: 100%;
+    max-width: 280px;
+  }
+}
+
+
+/* Prominent OTP countdown indicator */
+
+.auth-resend-button:disabled {
+  min-width: 250px;
+  padding: 14px 22px;
+  border: 1px solid rgba(112, 175, 255, 0.65);
+  border-radius: 12px;
+  background: linear-gradient(
+    135deg,
+    rgba(43, 105, 210, 0.38),
+    rgba(69, 92, 210, 0.28)
+  );
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  opacity: 1;
+  box-shadow: 0 0 22px rgba(65, 130, 255, 0.18);
+  cursor: not-allowed;
+}
+
+.auth-resend-button:disabled::before {
+  content: "◷";
+  margin-right: 9px;
+  font-size: 17px;
+  vertical-align: -1px;
+}
+
+.auth-resend-button:not(:disabled) {
+  min-width: 250px;
+  padding: 14px 22px;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+@media (max-width: 520px) {
+  .auth-resend-button {
+    width: 100%;
+    min-width: 0;
+  }
+}

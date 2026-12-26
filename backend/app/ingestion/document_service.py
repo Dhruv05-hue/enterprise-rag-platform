@@ -24,24 +24,90 @@ class DuplicateDocumentError(Exception):
     pass
 
 
+
 def create_document(
     db: Session,
     filename: str,
     file_bytes: bytes,
-    owner_user_id: int
+    owner_user_id: int | None = None,
+    organization_id: int | None = None,
+    uploaded_by_user_id: int | None = None,
 ) -> Document:
+    """
+    Create either a personal or organization-owned document.
 
-    if owner_user_id <= 0:
-        raise ValueError("Invalid owner user ID.")
+    Personal ownership:
+        owner_user_id must be provided.
+        organization_id must be None.
 
-    # Step 1: Generate SHA-256
+    Organization ownership:
+        organization_id and uploaded_by_user_id must be provided.
+        owner_user_id must be None.
+
+    This function flushes but does not commit.
+    """
+
+    # --------------------------------------------------
+    # STEP 1: Validate ownership configuration
+    # --------------------------------------------------
+
+    is_personal = owner_user_id is not None
+    is_organization = organization_id is not None
+
+    if is_personal == is_organization:
+        raise ValueError(
+            "Exactly one ownership type must be specified."
+        )
+
+    if is_personal:
+        if owner_user_id <= 0:
+            raise ValueError("Invalid owner user ID.")
+
+        if uploaded_by_user_id is not None:
+            raise ValueError(
+                "uploaded_by_user_id must not be provided "
+                "for personal documents."
+            )
+
+        actual_uploader_id = owner_user_id
+        ownership_type = "user"
+        access_scope = "restricted"
+
+        duplicate_condition = (
+            Document.ownership_type == "user",
+            Document.owner_user_id == owner_user_id,
+            Document.sha256 == hashlib.sha256(file_bytes).hexdigest(),
+        )
+
+    else:
+        if organization_id <= 0:
+            raise ValueError("Invalid organization ID.")
+
+        if uploaded_by_user_id is None or uploaded_by_user_id <= 0:
+            raise ValueError("Invalid uploader user ID.")
+
+        actual_uploader_id = uploaded_by_user_id
+        ownership_type = "organization"
+        access_scope = "organization"
+
+        duplicate_condition = (
+            Document.ownership_type == "organization",
+            Document.organization_id == organization_id,
+            Document.sha256 == hashlib.sha256(file_bytes).hexdigest(),
+        )
+
+    # --------------------------------------------------
+    # STEP 2: Calculate SHA-256
+    # --------------------------------------------------
+
     file_hash = hashlib.sha256(file_bytes).hexdigest()
 
-    # Step 2: Check for an existing document owned by this user
+    # --------------------------------------------------
+    # STEP 3: Check duplicate within ownership scope
+    # --------------------------------------------------
+
     statement = select(Document).where(
-        Document.sha256 == file_hash,
-        Document.ownership_type == "user",
-        Document.owner_user_id == owner_user_id
+        *duplicate_condition
     )
 
     existing_document = db.execute(
@@ -53,30 +119,39 @@ def create_document(
             "This document has already been uploaded."
         )
 
-    # Step 3: Save the original PDF to physical storage
+    # --------------------------------------------------
+    # STEP 4: Save physical document
+    # --------------------------------------------------
+
     storage_path = save_document(file_bytes)
 
     try:
-        # Step 4: Create a user-owned, restricted document
         new_document = Document(
             filename=filename,
             sha256=file_hash,
             file_size=len(file_bytes),
             status="uploaded",
             storage_path=storage_path,
-            ownership_type="user",
+            ownership_type=ownership_type,
             owner_user_id=owner_user_id,
-            organization_id=None,
-            uploaded_by_user_id=owner_user_id,
-            access_scope="restricted"
+            organization_id=organization_id,
+            uploaded_by_user_id=actual_uploader_id,
+            access_scope=access_scope,
         )
 
         db.add(new_document)
-
-        # Generate document ID without committing
         db.flush()
 
         return new_document
+
+    except Exception:
+        try:
+            delete_document(storage_path)
+        except OSError:
+            pass
+
+        raise
+
 
     except Exception:
         # Clean up physical file if document insertion fails.

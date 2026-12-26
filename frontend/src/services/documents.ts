@@ -64,3 +64,22 @@ export async function uploadDocument(
 
   return response.data;
 }
+
+// Retrieve an authorized PDF as a Blob.
+// Backend authorization is enforced by GET /documents/{id}/download.
+export async function downloadDocument(
+  documentId: number
+): Promise<Blob> {
+  if (!Number.isInteger(documentId) || documentId <= 0) {
+    throw new Error("Invalid document ID.");
+  }
+
+  const response = await api.get<Blob>(
+    `/documents/${documentId}/download`,
+    {
+      responseType: "blob",
+    }
+  );
+
+  return response.data;
+}

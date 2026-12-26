@@ -1,3 +1,4 @@
+
 import { useEffect } from "react";
 
 import {
@@ -11,6 +12,7 @@ import {
 import OrganizationLayout from "./components/organizations/OrganizationLayout";
 
 import OrganizationOverviewPage from "./pages/organizations/OrganizationOverviewPage";
+import OrganizationChatPage from "./pages/organizations/OrganizationChatPage";
 import OrganizationDocumentsPage from "./pages/organizations/OrganizationDocumentsPage";
 import OrganizationMembersPage from "./pages/organizations/OrganizationMembersPage";
 import OrganizationPermissionsPage from "./pages/organizations/OrganizationPermissionsPage";
@@ -38,7 +40,7 @@ function ComingSoonPage({ title }: { title: string }) {
   return (
     <section className="flex min-h-[60vh] flex-col items-center justify-center text-center">
       <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-400/20 bg-blue-500/10 text-3xl text-blue-300">
-        ✦
+        ✧
       </div>
 
       <h1 className="text-2xl font-bold text-white">{title}</h1>
@@ -113,6 +115,7 @@ function App() {
               element={<OrganizationsPage />}
             />
 
+            {/* Organization workspace */}
             <Route
               path="/organizations/:organizationId"
               element={<OrganizationLayout />}
@@ -122,6 +125,11 @@ function App() {
               <Route
                 path="overview"
                 element={<OrganizationOverviewPage />}
+              />
+
+              <Route
+                path="chat"
+                element={<OrganizationChatPage />}
               />
 
               <Route
@@ -150,6 +158,7 @@ function App() {
               />
             </Route>
 
+            {/* General application AI Chat */}
             <Route
               path="/chat"
               element={<ComingSoonPage title="AI Chat" />}

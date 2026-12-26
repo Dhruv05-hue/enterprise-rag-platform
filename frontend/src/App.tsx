@@ -31,6 +31,7 @@ import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
 import DashboardPage from "./pages/dashboard/DashboardPage";
 import DocumentsPage from "./pages/documents/DocumentsPage";
 import OrganizationsPage from "./pages/organizations/OrganizationsPage";
+import PersonalChatPage from "./pages/chat/PersonalChatPage";
 
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import AppLayout from "./components/layout/AppLayout";
@@ -115,6 +116,12 @@ function App() {
               element={<OrganizationsPage />}
             />
 
+            {/* Personal AI Chat */}
+            <Route
+              path="/chat"
+              element={<PersonalChatPage />}
+            />
+
             {/* Organization workspace */}
             <Route
               path="/organizations/:organizationId"
@@ -158,12 +165,7 @@ function App() {
               />
             </Route>
 
-            {/* General application AI Chat */}
-            <Route
-              path="/chat"
-              element={<ComingSoonPage title="AI Chat" />}
-            />
-
+            {/* Settings */}
             <Route
               path="/settings"
               element={<ComingSoonPage title="Settings" />}

@@ -14,6 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from app.core.config import settings
 from app.core.logging_config import setup_logging
 from app.core.rate_limiter import limiter
+from app.api.routes.conversations import router as conversations_router
 from app.core.redis_client import redis_client
 
 from app.database.session import (
@@ -355,6 +356,7 @@ app.include_router(rag_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(organizations_router, prefix="/api/v1")
 app.include_router(organization_documents_router,prefix="/api/v1",)
+app.include_router(conversations_router, prefix="/api/v1")
 
 # --------------------------------------------------
 # ROOT ENDPOINT

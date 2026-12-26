@@ -26,8 +26,17 @@ function formatDate(date: string): string {
   });
 }
 
+
+function normalizeStatus(status: string): string {
+  const normalized = status.toLowerCase();
+
+  if (normalized === "completed") return "processed";
+
+  return normalized;
+}
+
 function getStatusStyle(status: string): string {
-  switch (status.toLowerCase()) {
+  switch (normalizeStatus(status)) {
     case "processed":
       return "border-emerald-400/20 bg-emerald-400/10 text-emerald-300";
     case "processing":
@@ -40,6 +49,7 @@ function getStatusStyle(status: string): string {
       return "border-slate-400/20 bg-slate-400/10 text-slate-300";
   }
 }
+
 
 function StatCard({
   title,
@@ -111,8 +121,8 @@ export default function DashboardPage() {
   const documents = data?.documents ?? [];
 
   const processedCount = documents.filter(
-    (doc) => doc.status.toLowerCase() === "processed"
-  ).length;
+  (doc) => normalizeStatus(doc.status) === "processed"
+).length;
 
   const processingCount = documents.filter((doc) =>
     ["queued", "processing"].includes(doc.status.toLowerCase())
@@ -353,7 +363,9 @@ export default function DashboardPage() {
                         className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold capitalize ${getStatusStyle(document.status)}`}
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                        {document.status}
+                        {normalizeStatus(document.status) === "processed"
+                        ? "Processed"
+                        : document.status}
                       </span>
                     </td>
 

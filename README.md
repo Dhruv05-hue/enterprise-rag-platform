@@ -169,29 +169,30 @@ PostgreSQL + pgvector
 
 ## Retrieval evaluation
 
-The repository includes a development retrieval evaluation dataset and runner. The recorded initial evaluation used **28 evaluation questions across two documents**.
+The repository includes a development evaluation dataset containing **25 questions across the retained document collection**.
 
-| Retrieval strategy | Precision@K | Recall@K | MRR | NDCG@K |
-|---|---:|---:|---:|---:|
-| Dense retrieval | 0.6786 | 0.8988 | 0.9643 | 0.9342 |
-| BM25 | 0.6429 | 0.8631 | 0.9643 | 0.9148 |
-| Hybrid retrieval | 0.6429 | 0.8631 | 0.9643 | 0.9088 |
-| Hybrid + reranking | **0.7143** | **0.9345** | 0.9643 | **0.9553** |
+The evaluation framework supports the following retrieval metrics:
 
-**How to read this:** on this small development dataset, hybrid retrieval with reranking produced the strongest Precision@K, Recall@K and NDCG@K values among the listed configurations. These results are dataset-specific; they are not a guarantee of performance on other document collections or production workloads.
+- Precision@K
+- Recall@K
+- Mean Reciprocal Rank (MRR)
+- Discounted Cumulative Gain (DCG@K)
+- Normalized Discounted Cumulative Gain (NDCG@K)
+
+The previously recorded 28-question benchmark results are intentionally omitted because they were generated using an earlier dataset that included personal academic information. New retrieval scores should be published only after rerunning the evaluation against the sanitized dataset.
 
 ## Performance engineering
 
-A local cache benchmark recorded the following measurements:
+An initial local RAG cache benchmark recorded:
 
 | Measurement | Observed result |
 |---|---:|
 | Average cache-hit latency | 0.030 s |
 | Average cache-miss latency | 1.289 s |
 | Measured latency reduction | 97.71% |
-| Measured speed ratio | 43.64× |
+| Measured speed ratio | 43.64x |
 
-These are **initial local measurements** from a small number of samples, not a production load test or an SLA. Results depend on the environment, cache state, document, query and workload.
+These are initial local measurements from **three cache-hit and three cache-miss samples**. They are not a production load test or an SLA. Results depend on the environment, cache state, document, query and workload.
 
 The project also records timings across request handling and RAG pipeline stages to make performance bottlenecks easier to investigate.
 

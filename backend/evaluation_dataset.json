@@ -1,0 +1,217 @@
+[
+    {
+        "document_id": 10,
+        "question": "What is the standard office working schedule?",
+        "relevant_chunks": {
+            "157": 3
+        },
+        "reference_answer": "Monday to Friday, 09:00 to 17:30 local office time, including a 30-minute unpaid lunch break."
+    },
+    {
+        "document_id": 10,
+        "question": "What are the core collaboration hours?",
+        "relevant_chunks": {
+            "158": 3,
+            "202": 2,
+            "203": 2
+        },
+        "reference_answer": "10:00 to 15:00 local time."
+    },
+    {
+        "document_id": 10,
+        "question": "How many days does an employee have to correct missing attendance records?",
+        "relevant_chunks": {
+            "159": 3
+        },
+        "reference_answer": "Within three working days."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the approval procedure for overtime?",
+        "relevant_chunks": {
+            "160": 3
+        },
+        "reference_answer": "Overtime must be approved in writing before it is worked. If an urgent incident makes advance approval impracticable, notify the manager as soon as possible and submit the incident reference within one working day."
+    },
+    {
+        "document_id": 10,
+        "question": "How many annual leave days does a full-time employee receive?",
+        "relevant_chunks": {
+            "162": 3,
+            "202": 2,
+            "203": 2
+        },
+        "reference_answer": "25 paid annual-leave days per complete calendar year."
+    },
+    {
+        "document_id": 10,
+        "question": "How early must annual leave be requested, and how long does the manager have to respond?",
+        "relevant_chunks": {
+            "163": 3
+        },
+        "reference_answer": "At least 10 calendar days before the first requested day. Managers should respond within five working days."
+    },
+    {
+        "document_id": 10,
+        "question": "How many unused annual leave days can be carried over, and when should they be used?",
+        "relevant_chunks": {
+            "164": 3,
+            "203": 2
+        },
+        "reference_answer": "Up to five unused days can be carried over and should normally be used by 31 March."
+    },
+    {
+        "document_id": 10,
+        "question": "When is a medical certificate required for sick leave?",
+        "relevant_chunks": {
+            "164": 3,
+            "204": 2
+        },
+        "reference_answer": "From the fourth consecutive calendar day, unless local law requires it earlier."
+    },
+    {
+        "document_id": 10,
+        "question": "How many paid caregiver leave days are available annually?",
+        "relevant_chunks": {
+            "165": 3,
+            "204": 2
+        },
+        "reference_answer": "Up to three paid caregiver days per calendar year."
+    },
+    {
+        "document_id": 10,
+        "question": "When does the monthly payroll period close?",
+        "relevant_chunks": {
+            "167": 3,
+            "204": 2
+        },
+        "reference_answer": "On the 20th calendar day of each month."
+    },
+    {
+        "document_id": 10,
+        "question": "Where can employees find their digital payslips, and when must errors be reported?",
+        "relevant_chunks": {
+            "168": 3
+        },
+        "reference_answer": "Digital payslips are available in PeopleHub under My Documents. Suspected errors must be reported to Payroll Operations within 30 calendar days."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the minimum expense amount requiring a receipt?",
+        "relevant_chunks": {
+            "169": 3,
+            "204": 2
+        },
+        "reference_answer": "Individual expenses of EUR 25 or more require receipts."
+    },
+    {
+        "document_id": 10,
+        "question": "How early must employees request travel advances?",
+        "relevant_chunks": {
+            "170": 3
+        },
+        "reference_answer": "At least seven calendar days before departure."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the annual learning allowance for eligible full-time employees?",
+        "relevant_chunks": {
+            "172": 3,
+            "204": 2
+        },
+        "reference_answer": "Up to EUR 1,200 per calendar year."
+    },
+    {
+        "document_id": 10,
+        "question": "What information must be included in a learning request?",
+        "relevant_chunks": {
+            "173": 3
+        },
+        "reference_answer": "The learning objective, expected cost, provider and relevance to the employee's role."
+    },
+    {
+        "document_id": 10,
+        "question": "What are the company's account security requirements?",
+        "relevant_chunks": {
+            "176": 3
+        },
+        "reference_answer": "Use individual company accounts and multi-factor authentication. Do not share passwords, reuse company passwords on personal services or store passwords in plain-text documents. Report suspected credential exposure to Security Operations immediately."
+    },
+    {
+        "document_id": 10,
+        "question": "What are the four information classification labels?",
+        "relevant_chunks": {
+            "177": 3
+        },
+        "reference_answer": "Public, Internal, Confidential and Restricted."
+    },
+    {
+        "document_id": 10,
+        "question": "Where are employees prohibited from copying customer data?",
+        "relevant_chunks": {
+            "178": 3
+        },
+        "reference_answer": "Personal email, consumer file-sharing accounts and unapproved AI services."
+    },
+    {
+        "document_id": 10,
+        "question": "What incident category is used for suspected data disclosure?",
+        "relevant_chunks": {
+            "179": 3,
+            "205": 2
+        },
+        "reference_answer": "SEC-DATA."
+    },
+    {
+        "document_id": 10,
+        "question": "Within what time must a lost or stolen company device be reported?",
+        "relevant_chunks": {
+            "180": 3
+        },
+        "reference_answer": "Within one hour of discovery."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the maximum home-office setup reimbursement?",
+        "relevant_chunks": {
+            "182": 3,
+            "204": 2,
+            "205": 2
+        },
+        "reference_answer": "Up to EUR 350 as a one-time reimbursement."
+    },
+    {
+        "document_id": 10,
+        "question": "What travel class is normally required for business flights?",
+        "relevant_chunks": {
+            "184": 3
+        },
+        "reference_answer": "Economy class, unless an approved accessibility or business exception applies."
+    },
+    {
+        "document_id": 10,
+        "question": "Which channels can employees use to report workplace harassment?",
+        "relevant_chunks": {
+            "187": 3
+        },
+        "reference_answer": "A manager, People Operations or the independent SpeakUp channel."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the gift disclosure threshold and reporting deadline?",
+        "relevant_chunks": {
+            "188": 3,
+            "205": 2
+        },
+        "reference_answer": "Gifts valued above EUR 75 must be disclosed to Compliance within five working days."
+    },
+    {
+        "document_id": 10,
+        "question": "What is the procedure code for updating employee contact details?",
+        "relevant_chunks": {
+            "192": 3,
+            "205": 2
+        },
+        "reference_answer": "EMP-112."
+    }
+]

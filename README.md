@@ -2,23 +2,11 @@
 
 <div align="center">
 
-  <h3>Secure, multi-tenant document intelligence with hybrid retrieval and grounded AI answers.</h3>
+**A secure, multi-tenant document intelligence platform with hybrid retrieval, grounded AI answers, and reliable background ingestion.**
 
-  <p>
-    A full-stack Retrieval-Augmented Generation platform built with FastAPI, PostgreSQL + pgvector,
-    Redis/RQ, Sentence Transformers, Groq, React and TypeScript.
-  </p>
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/) [![React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react&logoColor=black)](https://react.dev/) [![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/) [![Redis](https://img.shields.io/badge/Queue%20%26%20Cache-Redis-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 
-  <p>
-    <a href="https://github.com/Dhruv05-hue/enterprise-rag-platform"><img src="https://img.shields.io/badge/Project-Enterprise%20RAG-2563eb" alt="Project"></a>
-    <img src="https://img.shields.io/badge/Python-Backend-3776AB?logo=python&logoColor=white" alt="Python">
-    <img src="https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-    <img src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white" alt="React and TypeScript">
-    <img src="https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-    <img src="https://img.shields.io/badge/Redis-RQ-DC382D?logo=redis&logoColor=white" alt="Redis">
-  </p>
-
-  <p><b>Built end to end as an engineering portfolio project.</b></p>
+[Repository](https://github.com/Dhruv05-hue/enterprise-rag-platform) · [Local API documentation](http://127.0.0.1:8000/docs)
 
 </div>
 
@@ -26,152 +14,208 @@
 
 ## Overview
 
-Enterprise RAG Platform is a full-stack application for uploading documents, processing them asynchronously, retrieving relevant evidence, and generating answers grounded in document content.
+Enterprise RAG Platform is a full-stack Retrieval-Augmented Generation (RAG) application for uploading PDF documents, processing them in the background, searching their contents, and generating answers grounded in retrieved document evidence.
 
-The project focuses on the engineering surrounding a RAG workflow—not only the LLM call. It brings together document processing, hybrid information retrieval, reranking, authorization-aware access, background-job reliability, caching, observability, and a React interface.
+The project focuses on the engineering required around a RAG workflow: document extraction and OCR, embedding generation, hybrid retrieval, reranking, citation validation, tenant-aware access control, background-job recovery, caching, observability, and a user-facing web application.
 
-### What makes this project different
+The backend uses **FastAPI, PostgreSQL, pgvector, Redis/RQ, Sentence Transformers, and Groq**. The frontend uses **React, TypeScript, Vite, and Tailwind CSS**.
 
-- **Hybrid retrieval:** combines dense vector search and BM25 retrieval, with Reciprocal Rank Fusion (RRF) and CrossEncoder reranking.
-- **Authorization-aware retrieval:** document and organization permissions are applied as part of the retrieval workflow.
-- **Reliable ingestion:** documents are processed through Redis/RQ workers, with persistent job state, attempt tracking, recovery handling, and worker-attempt fencing.
-- **Grounded responses:** answer generation uses retrieved context and includes citation validation.
-- **Application security:** includes authentication, email OTP workflows, password hashing, cookie-based sessions, CSRF protection, rate limiting, and audit events.
-- **Operational visibility:** structured application logs, request timing, component-level RAG timing, and database/Redis health checks.
-- **Evaluation and measurement:** includes retrieval metrics and local cache/retrieval benchmarks, with limitations documented.
+## Highlights
 
-## Architecture
+- PDF ingestion with native text extraction and Tesseract OCR fallback.
+- Multilingual dense embeddings stored in PostgreSQL with pgvector.
+- Hybrid retrieval combining vector search and BM25 keyword search.
+- Reciprocal Rank Fusion (RRF) and Cross-Encoder reranking.
+- Groq-powered answer generation with structured responses and citation validation.
+- Personal and organization-owned documents with document-level permissions.
+- Authentication, email OTP verification, password recovery, cookie sessions, and CSRF protection.
+- Redis/RQ background ingestion with persistent job state, atomic claiming, recovery, and attempt fencing.
+- Redis-backed RAG response caching and API rate-limit storage.
+- Persistent personal and organization conversations.
+- Request timing, RAG-stage timing, liveness, readiness, and dependency health checks.
+- Automated backend test suite and retrieval evaluation framework.
 
-### RAG query flow
+## System architecture
 
-```text
-React + TypeScript Client
-          |
-          v
-      FastAPI API
-          |
-          v
- Authentication / Session
-          |
-          v
- Document & Organization Authorization
-          |
-          v
-       RAG Service
-          |
-          +-----------------------------+
-          |                             |
-          v                             v
-   Dense Retrieval                 BM25 Retrieval
-   PostgreSQL/pgvector             Sparse Search
-          |                             |
-          +--------------+--------------+
-                         |
-                         v
-                 Reciprocal Rank
-                  Fusion (RRF)
-                         |
-                         v
-                CrossEncoder
-                  Reranking
-                         |
-                         v
-                  Context Builder
-                         |
-                         v
-                    Groq LLM
-                         |
-                         v
-                Citation Validation
-                         |
-                         v
-                 Structured Answer
+### Document ingestion
+
+```mermaid
+flowchart TD
+    A[PDF upload] --> B[File validation]
+    B --> C[Store PDF and create database records]
+    C --> D[Create persistent ingestion job]
+    D --> E[Redis / RQ queue]
+    E --> F[Background worker]
+    F --> G[Native PDF text extraction]
+    G --> H{Text usable?}
+    H -- Yes --> J[Text cleaning and preprocessing]
+    H -- No --> I[Tesseract OCR fallback]
+    I --> J
+    J --> K[Page persistence]
+    K --> L[Recursive chunking]
+    L --> M[Embedding generation]
+    M --> N[(PostgreSQL + pgvector)]
+    N --> O[Mark ingestion status]
 ```
 
-### Document ingestion flow
+### RAG query
 
-```text
-PDF Upload
-    |
-    v
-File Validation & Storage
-    |
-    v
-Persistent Ingestion Job
-    |
-    v
-Redis / RQ Queue
-    |
-    v
-Background Worker
-    |
-    v
-Native PDF Text Extraction
-    |
-    +---- If native text is insufficient ----> Tesseract OCR
-    |
-    v
-Text Cleaning & Page Preprocessing
-    |
-    v
-Chunking
-    |
-    v
-Embedding Generation
-    |
-    v
-PostgreSQL + pgvector
+```mermaid
+flowchart TD
+    A[React client] --> B[FastAPI API]
+    B --> C[Authenticate user]
+    C --> D[Authorize document access]
+    D --> E{Valid cache entry?}
+    E -- Yes --> F[Validate and return cached response]
+    E -- No --> G[Hybrid retrieval]
+    G --> H[Dense vector retrieval]
+    G --> I[BM25 sparse retrieval]
+    H --> J[Reciprocal Rank Fusion]
+    I --> J
+    J --> K[Cross-Encoder reranking]
+    K --> L[Context construction]
+    L --> M[Groq LLM]
+    M --> N[Citation validation]
+    N --> O[Structured answer]
+    O --> P[Cache successful response]
+    P --> Q[Return answer and citations]
 ```
 
-### Reliability and access boundaries
+**Security boundary:** document authorization is checked before cache access and is also applied inside retrieval. A cached response is not treated as a grant of document access.
 
-- The API stores ingestion-job state in PostgreSQL and dispatches work to Redis/RQ.
-- Workers claim queued jobs atomically and track processing attempts.
-- Attempt fencing prevents an outdated worker attempt from continuing to modify a newer attempt.
-- Retrieval checks the requesting user's document access before using document content.
-- Organization membership and document permissions are represented in the backend security and data-access layers.
+## Implemented capabilities
 
-## Feature set
+### 1. Document ingestion and processing
 
-| Area | Implemented capabilities |
+- PDF upload validation, including file type/signature and size checks; maximum PDF file size is **10 MB**.
+- Generated storage filenames, SHA-256 document hashing, and duplicate-document detection within the applicable ownership scope.
+- Page-level extraction and persistence.
+- Native PDF text extraction with PyMuPDF and Tesseract fallback when native extraction is insufficient.
+- Text preprocessing, including repeated header/footer handling.
+- Recursive chunking with word-boundary and sentence-aware overlap handling.
+- Embedding generation after chunk creation.
+- Ingestion status tracking: `queued`, `processing`, `completed`, and `failed`.
+
+**Current OCR configuration:** 300 DPI rendering, grayscale preprocessing, Tesseract `--oem 3 --psm 3`, and `eng+deu` language data. OCR quality depends on scan and page layout; complex tables and low-quality scans may still require inspection.
+
+### 2. Retrieval and answer generation
+
+| Component | Implementation |
 |---|---|
-| Document ingestion | PDF upload, file validation, storage, page extraction, preprocessing, chunking and embeddings |
-| OCR | Tesseract fallback when native PDF extraction is insufficient; English and German language configuration |
-| Retrieval | Dense vector retrieval, BM25, hybrid retrieval, RRF fusion and CrossEncoder reranking |
-| Answer generation | Groq LLM integration, structured answer schema, context construction and citation validation |
-| Identity | Registration, email verification OTP, login, password reset and JWT-based session handling |
-| Application security | Argon2 password hashing, HTTP-only cookie support, CSRF validation, rate limiting and security headers |
-| Multi-tenancy | Organizations, membership roles, organization documents and permission management |
-| Authorization | Document-level permissions and authorization-aware retrieval |
-| Background processing | Redis/RQ ingestion queue, persistent job records, retries/recovery utilities and attempt fencing |
-| Data reliability | Database migrations, transaction-aware operations and document-storage cleanup handling |
-| Observability | Structured logs, request-duration logging, RAG component timing, startup checks and health/readiness routes |
-| Evaluation | Precision@K, Recall@K, MRR, DCG@K and NDCG@K |
-| Frontend | React/TypeScript app with authentication, dashboard, documents, personal chat and organization workspace |
+| Dense retrieval | Sentence Transformers embeddings with PostgreSQL/pgvector similarity search |
+| Embedding model | `intfloat/multilingual-e5-small` |
+| Embedding dimension | 384 |
+| E5 formatting | `passage:` for document chunks; `query:` for questions |
+| Sparse retrieval | BM25 using `rank-bm25` |
+| Hybrid fusion | Reciprocal Rank Fusion (RRF) |
+| Reranking | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` |
+| LLM | Groq API; configured default `openai/gpt-oss-20b` |
+| Answer validation | Structured response validation and citation checks against retrieved results |
+
+The RAG service retrieves dense and sparse candidates, combines them through RRF, reranks candidates, builds context, constructs the prompt, calls the LLM, and validates returned citations. When usable evidence is unavailable, the API returns an insufficient-context response rather than treating an unsupported answer as grounded.
+
+### 3. Multi-tenancy and document authorization
+
+The data model supports personal and organization-owned documents.
+
+- Organization roles: `owner`, `admin`, and `member`.
+- Document access scopes: organization-wide and restricted.
+- Explicit document permissions: `read`, `write`, and `manage`.
+- Centralized authorization conditions with a default-deny approach.
+- Authorization checks at API and retrieval layers, including dense and BM25 retrieval.
+- Organization membership is checked when granting access to organization-owned content.
+- Removing a member revokes their explicit permissions on documents owned by that organization while preserving permission history.
+- Rejoining an organization does not silently reactivate previously revoked permissions.
+- Unauthorized document access is returned as not found/access denied to reduce resource-existence disclosure.
+
+### 4. Authentication and application security
+
+- User registration and login with Argon2 password hashing.
+- JWT access-token validation and token-version checks.
+- Email verification using one-time passwords (OTPs), OTP resend, and password-reset workflows.
+- Brevo transactional email integration; live OTP delivery was verified during development.
+- OTP expiry, attempt limits, resend cooldowns, and send-rate controls.
+- Failed email delivery is handled without exposing provider credentials or internal errors; affected OTPs are invalidated or the registration transaction is rolled back as appropriate.
+- HTTP-only authentication cookie support and CSRF validation for cookie-authenticated state-changing requests.
+- Axios request handling for credentials and CSRF headers.
+- Rate limiting backed by Redis storage.
+- Request-size checks, security response headers, and production configuration validation.
+
+The configured local frontend origins are `http://localhost:5173` and `http://127.0.0.1:5173`. Production deployments must set appropriate trusted origins and secure cookie settings.
+
+### 5. Background processing and reliability
+
+Document ingestion is performed outside the upload request using Redis Queue (RQ).
+
+- FastAPI accepts uploads and returns **HTTP 202 Accepted** for queued processing.
+- PostgreSQL is the source of truth for ingestion-job state; Redis/RQ handles queue delivery and execution.
+- Job records retain an RQ job ID, status, attempt information, timestamps, and failure details.
+- Workers atomically claim queued jobs so competing workers cannot both claim the same job.
+- Attempt-number and RQ-job-identity fencing prevent stale workers from writing over a newer attempt.
+- Queued-job recovery can redispatch a database job whose Redis queue metadata is missing.
+- Stale-processing recovery invalidates the prior attempt, assigns a new RQ identity, and requeues the job.
+- An ingestion-status endpoint exposes job state and processing information.
+
+Recovery routines are implemented, but their execution is currently manual; a periodic scheduler is not configured. The local Windows worker uses RQ `SimpleWorker` compatibility code. A production deployment should use a suitable Linux worker process and be validated in its target environment.
+
+### 6. Redis caching
+
+Redis is used for RQ queue delivery, RAG response caching, and rate-limit storage.
+
+The RAG cache key includes the pipeline version, personal or organization scope, document ID and SHA-256, user ID, and SHA-256 hash of the normalized question.
+
+- Default cache time-to-live: **300 seconds**.
+- Only successful responses with sufficient context are cached.
+- Authorization is checked before cache lookup.
+- Cached payloads are validated against the RAG response schema.
+- Invalid JSON or invalid cached responses are handled and removed where possible.
+- Redis cache failures do not fail an otherwise executable RAG request.
+
+### 7. Conversations and web application
+
+The Northstar-branded frontend provides:
+
+- **Authentication:** login, registration, email verification, forgot password, and password reset.
+- **Dashboard and documents:** document overview, upload interface, document listing, status filters, filename search, and document-access controls.
+- **Personal chat:** persistent conversations, history, create/open/rename/delete operations, document selection, RAG messages, citations, and authorized PDF downloads.
+- **Organization workspace:** organization overview, organization chat, organization documents, member management, document permissions, activity/audit views, and organization settings.
+
+The backend stores conversations and messages. Personal and organization conversations are scoped separately, and backend services validate conversation membership and document access rather than relying on frontend filtering alone.
+
+### 8. Audit logging, storage cleanup, and observability
+
+- Audit events cover relevant authentication, document, permission, and organization operations.
+- Organization audit-log retrieval supports authorization, filtering, and pagination.
+- A PostgreSQL trigger prevents ordinary application-level `UPDATE` and `DELETE` operations on audit records.
+- Document deletion uses deferred physical-file cleanup records, with retry handling and stale-job recovery.
+- Application startup checks PostgreSQL and Redis connectivity; shutdown closes Redis and SQLAlchemy resources.
+- Request logs include HTTP method, path, status code, and elapsed time.
+- RAG logs include timings for context building, prompt construction, LLM generation, citation validation, and total RAG execution.
+- Health endpoints expose liveness, readiness, and Redis health.
 
 ## Technology stack
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React, TypeScript, Vite, Tailwind CSS, Axios, React Router |
-| API | Python, FastAPI, Uvicorn, Pydantic |
-| Persistence | PostgreSQL, SQLAlchemy, Alembic |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, React Router, Axios, React Context |
+| Backend API | Python, FastAPI, Uvicorn, Pydantic |
+| Database | PostgreSQL, SQLAlchemy, Alembic |
 | Vector search | pgvector |
-| Embeddings | Sentence Transformers |
-| Sparse retrieval | rank-bm25 |
+| Embeddings | Sentence Transformers, `intfloat/multilingual-e5-small` |
+| Sparse retrieval | `rank-bm25` |
 | Reranking | Sentence Transformers CrossEncoder |
 | LLM | Groq API |
-| Background jobs | Redis, RQ |
-| Authentication and security | JWT, Argon2, CSRF protection, SlowAPI |
-| PDF and OCR | PyMuPDF, Tesseract, pytesseract, OpenCV, Pillow |
+| Queue and cache | Redis, Redis Queue (RQ) |
+| Authentication/security | JWT, Argon2, CSRF protection, SlowAPI |
+| PDF/OCR | PyMuPDF, Tesseract, pytesseract, OpenCV, Pillow |
 | Testing | pytest |
-| Local infrastructure | Docker Compose (Redis service) |
+| Local infrastructure | Docker Compose for Redis |
 
-## Retrieval evaluation
+## Evaluation and testing
 
-The repository includes a development evaluation dataset containing **25 questions across the retained document collection**.
+### Retrieval evaluation framework
 
-The evaluation framework supports the following retrieval metrics:
+The evaluation module implements:
 
 - Precision@K
 - Recall@K
@@ -179,39 +223,68 @@ The evaluation framework supports the following retrieval metrics:
 - Discounted Cumulative Gain (DCG@K)
 - Normalized Discounted Cumulative Gain (NDCG@K)
 
-The previously recorded 28-question benchmark results are intentionally omitted because they were generated using an earlier dataset that included personal academic information. New retrieval scores should be published only after rerunning the evaluation against the sanitized dataset.
+The evaluation runner compares four retrieval configurations:
 
-## Performance engineering
+1. Dense semantic retrieval.
+2. BM25 sparse retrieval.
+3. Hybrid retrieval with RRF.
+4. Hybrid retrieval followed by Cross-Encoder reranking.
 
-An initial local RAG cache benchmark recorded:
+The sanitized repository evaluation dataset contains **25 questions**. Previous 28-question results were produced using an earlier dataset that included personal academic information. Those scores are intentionally not reproduced here because they do not represent a rerun against the sanitized dataset. Use the evaluation runner to generate new report values from the current dataset before publishing comparative retrieval scores.
 
-| Measurement | Observed result |
+Timestamped evaluation reports are written to `backend/evaluation_reports/` when the evaluation runner is executed.
+
+### Automated tests
+
+The backend test suite covers application services, API validation, authentication, document permissions, organization access, retrieval components, cache behavior, worker processing, recovery and security-sensitive edge cases.
+
+**Latest recorded full backend test run: 267 passed.** This is a local Pytest result, not a claim that a hosted CI pipeline or production deployment has been independently validated.
+
+Tests use an isolated PostgreSQL test database (`enterprise_rag_test`) and a separate Redis logical database for test work. Keep test and development connection settings separate.
+
+### Cache latency benchmark
+
+An initial local benchmark measured repeated RAG requests with and without a cached response:
+
+| Measurement | Result |
 |---|---:|
-| Average cache-hit latency | 0.030 s |
-| Average cache-miss latency | 1.289 s |
-| Measured latency reduction | 97.71% |
-| Measured speed ratio | 43.64x |
+| Average cache-hit latency | **0.030 s** |
+| Average cache-miss latency | **1.289 s** |
+| Reported latency reduction | **97.71%** |
+| Reported speed ratio | **43.64×** |
 
-These are initial local measurements from **three cache-hit and three cache-miss samples**. They are not a production load test or an SLA. Results depend on the environment, cache state, document, query and workload.
+The benchmark used one warm-up request, three cache-hit samples, and three cache-miss samples. These figures are a small local benchmark, not a concurrent-load test, production SLA, or guaranteed performance level. Actual latency depends on hardware, database state, network conditions, query, document, and workload.
 
-The project also records timings across request handling and RAG pipeline stages to make performance bottlenecks easier to investigate.
+## API surface
 
-## Security design
+The main API route groups include:
 
-Security is treated as part of the application workflow.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/auth/register` | Register a user |
+| `POST` | `/api/v1/auth/verify-email` | Verify email with OTP |
+| `POST` | `/api/v1/auth/resend-verification` | Request another verification OTP |
+| `POST` | `/api/v1/auth/login` | Authenticate and establish a session |
+| `POST` | `/api/v1/auth/forgot-password` | Request a password-reset OTP |
+| `POST` | `/api/v1/auth/reset-password` | Reset a password using OTP |
+| `POST` | `/api/v1/documents/upload` | Upload a personal document |
+| `GET` | `/api/v1/documents/{document_id}/ingestion-status` | Check ingestion status |
+| `POST` | `/api/v1/rag/query` | Query a document using RAG |
+| `POST` | `/api/v1/organizations/` | Create an organization |
+| `GET` | `/api/v1/organizations/` | List the user's organizations |
+| `POST` | `/api/v1/organizations/{organization_id}/documents/upload` | Upload an organization document |
+| `POST` | `/api/v1/conversations/` | Create a conversation |
+| `GET` | `/api/v1/conversations/` | List personal or organization conversations |
+| `GET` | `/api/v1/conversations/{conversation_id}` | Load a conversation and its messages |
+| `POST` | `/api/v1/conversations/{conversation_id}/messages` | Send a message and generate a RAG response |
+| `GET` | `/api/v1/organizations/{organization_id}/audit-logs` | Retrieve organization audit logs |
+| `GET` | `/health/live` | Application liveness check |
+| `GET` | `/health/ready` | PostgreSQL and Redis readiness check |
+| `GET` | `/health/redis` | Redis health check |
 
-- Passwords are hashed with Argon2.
-- JWT-based authentication is used for authenticated API operations.
-- Cookie-based sessions include CSRF-token validation for state-changing browser requests.
-- Email verification and password-reset workflows use one-time codes with expiry and attempt controls.
-- API routes apply rate limits.
-- Document and organization authorization is enforced in backend services and retrieval paths.
-- Audit events record relevant security and organization actions.
-- Request-size checks and response security headers are configured in the API.
+Interactive API documentation is available at `http://127.0.0.1:8000/docs` when the backend is running.
 
-This documents implemented controls; it should not be interpreted as a completed independent penetration test or security certification.
-
-## Repository layout
+## Repository structure
 
 ```text
 enterprise-rag-platform/
@@ -220,30 +293,30 @@ enterprise-rag-platform/
 │   ├── app/
 │   │   ├── api/                 # FastAPI routes and dependencies
 │   │   ├── core/                # Settings, logging, Redis and queue setup
-│   │   ├── database/            # SQLAlchemy models and sessions
-│   │   ├── evaluation/          # Retrieval and generation evaluation
-│   │   ├── ingestion/           # PDF, OCR, chunking, embeddings and storage
+│   │   ├── database/            # SQLAlchemy models and database sessions
+│   │   ├── evaluation/          # Retrieval evaluation metrics and runner
+│   │   ├── ingestion/           # PDF/OCR, chunking, embeddings, cache and services
 │   │   ├── llm/                 # RAG orchestration, prompts and citations
 │   │   ├── retrieval/           # Dense, BM25, hybrid search and reranking
 │   │   ├── schemas/             # Request and response schemas
-│   │   ├── security/            # Tokens, permissions, CSRF and audit logic
-│   │   ├── workers/             # Background ingestion and recovery
-│   │   └── main.py              # FastAPI application
-│   ├── tests/                   # Backend test suite
+│   │   ├── security/            # Authentication, authorization, CSRF and audit logic
+│   │   └── workers/             # Document worker and recovery utilities
+│   ├── tests/                   # Automated backend tests
 │   ├── alembic.ini
 │   └── run_worker.py            # RQ worker entry point
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   ├── services/
+│   │   ├── components/          # Reusable UI components
+│   │   ├── context/             # Authentication and UI contexts
+│   │   ├── pages/               # Auth, dashboard, documents, chat and organizations
+│   │   ├── services/            # API client and backend service functions
 │   │   └── App.tsx
 │   └── package.json
-├── storage/                     # Local document storage (runtime data)
+├── storage/                     # Created locally for uploaded PDF files; not committed
 ├── .env.example
 ├── compose.yaml                 # Redis service
 ├── requirements.txt
+├── requirements-dev.txt
 └── README.md
 ```
 
@@ -251,14 +324,15 @@ enterprise-rag-platform/
 
 ### Prerequisites
 
-Install the following before starting:
+- Python 3.13 (or a Python version compatible with the pinned backend dependencies).
+- Node.js and npm compatible with the installed Vite/tooling versions.
+- PostgreSQL with the `pgvector` extension.
+- Docker Desktop or Docker Engine with Docker Compose.
+- Tesseract OCR with English (`eng`) and German (`deu`) language data.
+- A Groq API key.
+- Brevo credentials for live transactional email delivery.
 
-- Python (use a version compatible with the pinned dependencies)
-- Node.js and npm (for the frontend)
-- PostgreSQL with the pgvector extension
-- Redis
-- Tesseract OCR with the required language data
-- A Groq API key
+PostgreSQL runs as an external service; the repository's Compose file defines Redis.
 
 ### 1. Clone the repository
 
@@ -267,31 +341,43 @@ git clone https://github.com/Dhruv05-hue/enterprise-rag-platform.git
 cd enterprise-rag-platform
 ```
 
-### 2. Configure environment variables
-
-Create a local environment file from the example:
+### 2. Create and configure the environment
 
 **PowerShell**
+
 ```powershell
 Copy-Item .env.example .env
+python -m venv venv
+.\venv\Scripts\Activate.ps1
 ```
 
 **macOS / Linux**
+
 ```bash
 cp .env.example .env
+python3 -m venv venv
+source venv/bin/activate
 ```
 
-Update the values in `.env`. The example file documents the expected settings, including:
+Edit `.env` and set the required local values. Important settings include:
 
-- `DATABASE_URL`
-- `MIGRATION_DATABASE_URL`
-- `GROQ_API_KEY`
-- `JWT_SECRET_KEY`
-- `OTP_HASH_SECRET`
-- `REDIS_URL`
-- Brevo email settings for live email delivery
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Restricted application database connection |
+| `MIGRATION_DATABASE_URL` | Database connection used by Alembic migrations |
+| `GROQ_API_KEY` | Groq API credential |
+| `GROQ_MODEL` | LLM model identifier; defaults to `openai/gpt-oss-20b` |
+| `JWT_SECRET_KEY` | JWT signing secret (at least 32 characters) |
+| `OTP_HASH_SECRET` | Secret used for OTP hashing |
+| `REDIS_URL` | Development Redis connection |
+| `BREVO_API_KEY` | Brevo transactional email credential |
+| `BREVO_SENDER_EMAIL` | Verified sender email address |
+| `BREVO_SENDER_NAME` | Sender display name |
+| `TEST_DATABASE_URL` | Isolated test database connection |
+| `TEST_MIGRATION_DATABASE_URL` | Migration connection for the test database |
+| `TEST_REDIS_URL` | Separate Redis connection for tests (logical DB 1 by default) |
 
-Use unique, strong secrets. Never commit your real `.env` file or API credentials.
+Generate strong, unique secrets. Never commit `.env`, API keys, database passwords, OTP secrets, or JWT signing keys.
 
 ### 3. Prepare PostgreSQL
 
@@ -301,53 +387,34 @@ Create the development database and enable pgvector:
 CREATE EXTENSION IF NOT EXISTS vector;
 ```
 
-Configure the application and migration database URLs in `.env`. The application is designed to use a restricted application database account separately from the migration account.
+Configure separate application and migration database credentials. The application should use the restricted account; Alembic should use the migration account.
 
 ### 4. Start Redis
 
-The repository's Compose file starts Redis:
-
-```bash
-docker compose up -d redis
-```
-
-The Compose configuration uses a named external volume. Create that volume before the first run if it does not already exist:
+The Compose file uses an external named Docker volume. Create it once, then start Redis:
 
 ```bash
 docker volume create redis-data
+docker compose up -d redis
 ```
+
+The Redis service publishes its port only on `127.0.0.1:6379` and enables append-only persistence.
 
 ### 5. Install backend dependencies
 
-From the repository root:
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+**Dependency-manifest note:** The current code imports runtime packages that are not all explicitly listed in `requirements.txt`. Install the missing direct dependencies if they are not already present in your environment:
 
 ```bash
-python -m venv venv
+python -m pip install rq redis opencv-python-headless email-validator
 ```
 
-Activate the environment.
+Tesseract is a system executable and must be installed separately; `pytesseract` alone does not install the OCR engine. Ensure the Tesseract executable and `eng`/`deu` trained data are available to the process.
 
-**PowerShell**
-```powershell
-.\venv\Scripts\Activate.ps1
-```
-
-**macOS / Linux**
-```bash
-source venv/bin/activate
-```
-
-Install the pinned dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-### 6. Install Tesseract OCR
-
-Install Tesseract separately and make sure the executable is available on the system path. Configure the English and German language data used by the current OCR configuration.
-
-### 7. Apply database migrations
+### 6. Apply database migrations
 
 From the repository root:
 
@@ -355,9 +422,9 @@ From the repository root:
 alembic -c backend/alembic.ini upgrade head
 ```
 
-Make sure the migration database URL is configured correctly before running migrations.
+Verify the migration database URL before running migrations. For automated tests, configure the dedicated test database and apply migrations using the test migration target supported by the backend Alembic environment; never point test fixtures at the development database.
 
-### 8. Start the backend API
+### 7. Start the FastAPI backend
 
 From the repository root:
 
@@ -365,14 +432,14 @@ From the repository root:
 uvicorn app.main:app --reload --app-dir backend
 ```
 
-API documentation is available at:
+API documentation:
 
-- Swagger UI: http://127.0.0.1:8000/docs
-- ReDoc: http://127.0.0.1:8000/redoc
+- Swagger UI: `http://127.0.0.1:8000/docs`
+- ReDoc: `http://127.0.0.1:8000/redoc`
 
-### 9. Start the background worker
+### 8. Start the RQ worker
 
-Open a second terminal, activate the same Python virtual environment, and run the worker from the repository root:
+Open a second terminal, activate the same Python environment, and run:
 
 ```bash
 python backend/run_worker.py
@@ -380,7 +447,7 @@ python backend/run_worker.py
 
 The worker consumes document-ingestion jobs from Redis/RQ.
 
-### 10. Start the frontend
+### 9. Start the frontend
 
 Open a third terminal:
 
@@ -390,11 +457,11 @@ npm install
 npm run dev
 ```
 
-Vite prints the local frontend URL after startup. The current API CORS configuration allows the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`.
+Set `VITE_API_BASE_URL` in the frontend environment to the FastAPI base URL expected by the Axios client, for example `http://127.0.0.1:8000/api/v1` if that is the base-path convention used in your local setup. The backend CORS configuration currently allows the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`.
 
 ## Running tests
 
-Backend tests are located in `backend/tests`. From the backend directory, activate the project virtual environment and run:
+The backend tests are located in `backend/tests`. From PowerShell:
 
 ```powershell
 cd backend
@@ -402,40 +469,27 @@ $env:PYTHONPATH = (Get-Location).Path
 pytest -q
 ```
 
-The development test run recorded during README preparation completed with **267 passing backend tests**. This is a local test result, not a claim that a hosted CI pipeline is currently passing.
+On macOS/Linux:
 
-## Current status and known limitations
+```bash
+cd backend
+PYTHONPATH="$PWD" pytest -q
+```
 
-This is an actively developed engineering project. Core backend workflows, retrieval, authentication/security features, background processing, observability and the frontend application have been implemented.
+The test configuration uses a dedicated PostgreSQL test database (`enterprise_rag_test`) and a separate Redis logical database. Confirm the test environment variables before running tests.
 
-Known validation boundaries:
+## Current validation boundaries
 
-- OCR fallback works, but OCR accuracy varies by document quality and layout. Complex tables and low-quality scans can produce incomplete text.
-- Retrieval evaluation currently uses a small development dataset; broader document and query coverage is needed.
-- Cache measurements are local micro-benchmark results, not production load-test results.
-- Deployment under production infrastructure, sustained load testing, and an independent end-to-end security assessment are separate validation activities.
-- Live transactional email delivery depends on valid Brevo configuration.
+This is a **production-oriented engineering portfolio project**, not a claim of independently audited or production-scale operation.
 
-The project should therefore be viewed as a **production-oriented engineering portfolio project**, not as a claim of independently audited or production-scale operation.
-
-## Roadmap
-
-- [ ] Expand retrieval evaluation across larger and more diverse datasets.
-- [ ] Improve OCR quality assessment and structured-table extraction.
-- [ ] Add broader end-to-end integration coverage.
-- [ ] Validate deployment, scaling and sustained-load behaviour.
-- [ ] Complete an end-to-end security review.
-- [ ] Add architecture diagrams and product demonstration screenshots.
-
-## Engineering principles
-
-The project is developed around a few practical principles:
-
-1. **Authorization before retrieval:** users should only retrieve content they are allowed to access.
-2. **Reliable background work:** ingestion jobs need persistent state, safe claiming and recovery behaviour.
-3. **Evidence-grounded generation:** answers should be based on retrieved document context, with citations validated before returning the response.
-4. **Measure before optimizing:** retrieval and cache improvements are evaluated with explicit metrics and documented limitations.
-5. **Keep operational behaviour visible:** logs, timings and health checks make failures and bottlenecks easier to diagnose.
+- OCR fallback is implemented, but extraction accuracy varies with scan quality, page layout, and tables.
+- BM25 currently builds its search index from the selected document's chunks during retrieval; this is a practical implementation for the current project scope, not a persistent large-corpus index.
+- The sanitized evaluation dataset contains 25 questions. New numerical retrieval comparisons should be generated by rerunning evaluation against this dataset.
+- The cache benchmark is a small local measurement, not a concurrent-load test or service-level guarantee.
+- Background-job recovery and storage-cleanup recovery utilities are implemented, but periodic scheduling is not configured.
+- The local Windows worker is a development configuration; production worker deployment requires environment-specific validation.
+- Request-size middleware currently checks the declared `Content-Length`; it does not independently count streamed request bytes.
+- No independent penetration test, security certification, sustained production-load test, or production deployment is claimed.
 
 ## Author
 
@@ -447,5 +501,5 @@ The project is developed around a few practical principles:
 ---
 
 <p align="center">
-  <i>Built to explore the engineering challenges behind secure, reliable and measurable Retrieval-Augmented Generation systems.</i>
+  <i>Built to explore the engineering challenges behind secure, reliable, and measurable Retrieval-Augmented Generation systems.</i>
 </p>

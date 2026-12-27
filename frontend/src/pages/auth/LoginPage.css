@@ -1234,3 +1234,23 @@
     animation-duration: 1.5s;
   }
 }
+
+
+.auth-register-link {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--auth-muted, #8b91a7);
+}
+
+.auth-register-link a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.auth-register-link a:hover {
+  color: var(--auth-accent, #8b7cff);
+  text-decoration: underline;
+}

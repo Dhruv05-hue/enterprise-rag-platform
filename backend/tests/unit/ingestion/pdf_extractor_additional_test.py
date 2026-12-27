@@ -175,6 +175,7 @@ def test_extract_page_with_ocr_uses_expected_language():
     mock_tesseract.assert_called_once_with(
         mock_image,
         lang="eng+deu",
+        config=pdf_extractor.TESSERACT_CONFIG,
     )
 
     assert result == "Extracted OCR text"

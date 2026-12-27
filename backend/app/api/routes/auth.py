@@ -57,12 +57,13 @@ router = APIRouter(
 
 
 
+
 @router.post(
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED
 )
-@limiter.limit("3/hour")
+@limiter.limit("6/hour")
 def register_user(
     request: Request,
     user_request: UserRegisterRequest,
@@ -88,15 +89,18 @@ def register_user(
     )
 
     try:
+        # 1. Stage the user inside the current transaction.
         db.add(user)
         db.flush()
 
+        # 2. Generate and stage the OTP.
         otp = create_otp(
             db=db,
             user_id=user.id,
             purpose="email_verification",
         )
 
+        # 3. Stage the audit event in the same transaction.
         log_audit_event(
             db=db,
             action=AuditEvents.USER_REGISTERED,
@@ -109,11 +113,34 @@ def register_user(
             ip_address=request.client.host if request.client else None
         )
 
+        # 4. Submit the OTP email before committing.
+        send_otp_email(
+            to_email=email,
+            otp=otp,
+            purpose="email_verification",
+        )
+
+        # 5. Commit only after successful email submission.
         db.commit()
         db.refresh(user)
 
+        return user
+
+    except EmailDeliveryError:
+        # Removes the staged user, OTP and audit event.
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "We could not send your verification email. "
+                "No account was created. Please try registering again later."
+            ),
+        )
+
     except IntegrityError:
         db.rollback()
+
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists."
@@ -122,37 +149,6 @@ def register_user(
     except Exception:
         db.rollback()
         raise
-
-    try:
-        send_otp_email(
-            to_email=user.email,
-            otp=otp,
-            purpose="email_verification",
-        )
-
-    except EmailDeliveryError:
-        try:
-            invalidate_otp(
-                db=db,
-                user_id=user.id,
-                purpose="email_verification",
-                plain_otp=otp,
-            )
-            db.commit()
-
-        except Exception:
-            db.rollback()
-            raise
-
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Your account was created, but the verification email "
-                "could not be sent. Please request another OTP later."
-            ),
-        )
-
-    return user
 
 
 

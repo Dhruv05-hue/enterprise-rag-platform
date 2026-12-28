@@ -4,13 +4,11 @@ import { useOutletContext, useParams } from "react-router-dom";
 
 import {
   getOrganizationMembers,
-  type OrganizationMember,
   type OrganizationListItem,
 } from "../../services/organizationService";
 
 import {
   getOrganizationDocuments,
-  type OrganizationDocumentItem,
 } from "../../services/organizationDocuments";
 
 interface OrganizationOutletContext {

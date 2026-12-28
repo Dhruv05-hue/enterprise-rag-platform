@@ -393,9 +393,6 @@ export default function DocumentAccessModal({
             ) : (
               <div className="space-y-3">
                 {activePermissions.map((record) => {
-                  const isBusy =
-                    busyAction === `update-${record.user_id}` ||
-                    busyAction === `revoke-${record.user_id}`;
 
                   return (
                     <div

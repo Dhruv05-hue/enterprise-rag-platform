@@ -29,6 +29,20 @@ class Settings(BaseSettings):
     app_version: str = "1.0.0"
     environment: Literal["development", "testing", "production"] = "development"
     debug: bool = False
+        # Frontend security origins
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+    )
+
+    trusted_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+    )
 
     # Database - restricted application account
     database_url: str

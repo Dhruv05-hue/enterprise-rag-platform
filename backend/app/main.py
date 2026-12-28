@@ -154,10 +154,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -185,10 +182,7 @@ PUBLIC_AUTH_PATHS = {
     "/api/v1/auth/reset-password",
 }
 
-TRUSTED_ORIGINS = {
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-}
+TRUSTED_ORIGINS = set(settings.trusted_origins)
 
 
 @app.middleware("http")

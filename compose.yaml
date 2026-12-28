@@ -1,5 +1,27 @@
+x-backend-environment: &backend-environment
+  ENVIRONMENT: development
+  DEBUG: "false"
+
+  DATABASE_URL: ${DOCKER_DATABASE_URL:?Docker database URL missing}
+  MIGRATION_DATABASE_URL: ${DOCKER_MIGRATION_DATABASE_URL:?Docker migration URL missing}
+
+  REDIS_URL: redis://redis:6379/0
+
+  CORS_ORIGINS: '["http://localhost:8080","http://127.0.0.1:8080"]'
+  TRUSTED_ORIGINS: '["http://localhost:8080","http://127.0.0.1:8080"]'
+
+  AUTH_COOKIE_SECURE: "false"
+  AUTH_COOKIE_SAMESITE: lax
+
+  HF_HOME: /opt/huggingface
+  TOKENIZERS_PARALLELISM: "false"
+
 
 services:
+
+  # ------------------------------------------------
+  # Redis
+  # ------------------------------------------------
   redis:
     image: redis:7-alpine
     container_name: enterprise-rag-redis
@@ -12,8 +34,129 @@ services:
     volumes:
       - redis-data:/data
 
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
     restart: unless-stopped
 
+
+  # ------------------------------------------------
+  # FastAPI backend
+  # ------------------------------------------------
+  api:
+    image: enterprise-rag-backend:local
+    container_name: enterprise-rag-api
+
+    env_file:
+      - .env
+
+    environment:
+      <<: *backend-environment
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      - ./storage/documents:/app/storage/documents
+      - hf-model-cache:/opt/huggingface
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+    restart: unless-stopped
+
+
+  # ------------------------------------------------
+  # Linux RQ worker
+  # ------------------------------------------------
+  worker:
+    image: enterprise-rag-backend:local
+    container_name: enterprise-rag-worker
+
+    command: ["python", "run_worker_linux.py"]
+
+    env_file:
+      - .env
+
+    environment:
+      <<: *backend-environment
+
+    volumes:
+      - ./storage/documents:/app/storage/documents
+      - hf-model-cache:/opt/huggingface
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    healthcheck:
+       disable: true
+
+    restart: unless-stopped
+
+
+  # ------------------------------------------------
+  # React frontend + Nginx
+  # ------------------------------------------------
+  frontend:
+    image: enterprise-rag-frontend:local
+    container_name: enterprise-rag-frontend
+
+    ports:
+      - "127.0.0.1:8080:80"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+
+  # ------------------------------------------------
+  # One-off database migrations
+  # ------------------------------------------------
+  migrate:
+    image: enterprise-rag-backend:local
+
+    profiles:
+      - tools
+
+    env_file:
+      - .env
+
+    environment:
+      <<: *backend-environment
+
+    working_dir: /app/backend
+
+    command: ["alembic", "upgrade", "head"]
+
+    restart: "no"
+
+
+# --------------------------------------------------
+# Persistent volumes
+# --------------------------------------------------
 volumes:
+
   redis-data:
     external: true
+    name: redis-data
+
+  hf-model-cache:
+    name: enterprise-rag-hf-cache

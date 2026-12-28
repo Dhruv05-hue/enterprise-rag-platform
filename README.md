@@ -141,7 +141,7 @@ The data model supports personal and organization-owned documents.
 - Rate limiting backed by Redis storage.
 - Request-size checks, security response headers, and production configuration validation.
 
-The configured local frontend origins are `http://localhost:5173` and `http://127.0.0.1:5173`. Production deployments must set appropriate trusted origins and secure cookie settings.
+The native Vite development origins are `http://localhost:5173` and `http://127.0.0.1:5173`. The local Docker/Nginx frontend uses `http://localhost:8080` and `http://127.0.0.1:8080`. Production deployments must configure their own trusted origins and secure cookie settings.
 
 ### 5. Background processing and reliability
 
@@ -209,7 +209,8 @@ The backend stores conversations and messages. Personal and organization convers
 | Authentication/security | JWT, Argon2, CSRF protection, SlowAPI |
 | PDF/OCR | PyMuPDF, Tesseract, pytesseract, OpenCV, Pillow |
 | Testing | pytest |
-| Local infrastructure | Docker Compose for Redis |
+| Containerization | Docker, Docker Compose, Nginx |
+| Local infrastructure | Docker Compose services: frontend, FastAPI API, Linux RQ worker, Redis; PostgreSQL remains external |
 
 ## Evaluation and testing
 
@@ -302,8 +303,10 @@ enterprise-rag-platform/
 │   │   ├── security/            # Authentication, authorization, CSRF and audit logic
 │   │   └── workers/             # Document worker and recovery utilities
 │   ├── tests/                   # Automated backend tests
+│   ├── Dockerfile               # Linux API/worker image with Tesseract OCR
 │   ├── alembic.ini
-│   └── run_worker.py            # RQ worker entry point
+│   ├── run_worker.py            # Windows development worker entry point
+│   └── run_worker_linux.py      # Linux/Docker RQ worker entry point
 ├── frontend/
 │   ├── src/
 │   │   ├── components/          # Reusable UI components
@@ -311,28 +314,160 @@ enterprise-rag-platform/
 │   │   ├── pages/               # Auth, dashboard, documents, chat and organizations
 │   │   ├── services/            # API client and backend service functions
 │   │   └── App.tsx
+│   ├── Dockerfile               # Multi-stage Vite build and Nginx runtime
+│   ├── nginx.conf               # SPA routing and API reverse proxy
 │   └── package.json
-├── storage/                     # Created locally for uploaded PDF files; not committed
+├── storage/                     # Local runtime PDF storage; not committed
+├── .dockerignore                # Excludes secrets and local artifacts from backend build context
 ├── .env.example
-├── compose.yaml                 # Redis service
+├── compose.yaml                 # Frontend, API, worker, Redis and migration profile
 ├── requirements.txt
 ├── requirements-dev.txt
 └── README.md
 ```
 
+## Dockerized local deployment
+
+The repository includes a multi-container Docker setup that was built and tested locally on Windows Docker Desktop.
+
+### Docker service layout
+
+| Service | Responsibility |
+|---|---|
+| `frontend` | Nginx serves the production React build and proxies `/api/` and `/health/` requests to FastAPI |
+| `api` | FastAPI application, authentication, document APIs, and RAG query endpoints |
+| `worker` | Linux RQ worker for asynchronous document ingestion |
+| `redis` | RQ queue, RAG response cache, and rate-limit storage |
+| PostgreSQL | External database with pgvector; it is not created by this Compose file |
+
+The API and worker use the same backend image. They share the uploaded-document directory and the Hugging Face model cache. The API and worker communicate with Redis over the internal Compose network. Nginx forwards API requests to the `api` service.
+
+### 1. Configure the environment
+
+Create `.env` from the template and fill in the required secrets and database credentials:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Keep `DATABASE_URL` and `MIGRATION_DATABASE_URL` for native processes running on the host. Add Docker-specific connection strings to `.env` when PostgreSQL runs on the Windows host:
+
+```dotenv
+DOCKER_DATABASE_URL=postgresql+psycopg://RAG_APP_USER:PASSWORD@host.docker.internal:5432/enterprise_rag
+DOCKER_MIGRATION_DATABASE_URL=postgresql+psycopg://MIGRATION_USER:PASSWORD@host.docker.internal:5432/enterprise_rag
+```
+
+Replace the example usernames and passwords with your own. `host.docker.internal` is the Docker Desktop host gateway used by containers to reach PostgreSQL running on the Windows host. Ensure PostgreSQL's listening configuration, client authentication rules, and Windows Firewall allow the intended Docker connection. For a remote or managed PostgreSQL service, use that service's hostname and network configuration instead.
+
+Use a restricted application account and a separate migration account. The local Compose configuration uses development settings and must not be exposed publicly as-is.
+
+### 2. Build the images
+
+Run these commands from the repository root:
+
+```powershell
+docker build --progress=plain -f backend/Dockerfile -t enterprise-rag-backend:local .
+docker build --progress=plain -f frontend/Dockerfile -t enterprise-rag-frontend:local ./frontend
+```
+
+The backend image uses Python 3.13, CPU-only PyTorch, OpenCV headless, Tesseract OCR with English/German language data, and the pinned Python dependencies. The frontend uses a multi-stage build: Node.js compiles the Vite application, then Nginx serves the production static files.
+
+### 3. Prepare the persistent Redis volume and validate Compose
+
+The Compose file declares the Redis volume as external so the project does not implicitly create or remove the existing Redis data volume:
+
+```powershell
+docker volume create redis-data
+docker compose config --quiet
+```
+
+### 4. Inspect database migration state
+
+The migration service is behind the optional `tools` profile. Inspect the current Alembic revision first:
+
+```powershell
+docker compose --profile tools run --rm --no-deps migrate alembic current
+```
+
+Only if the database is behind the repository's migration head, apply migrations explicitly:
+
+```powershell
+docker compose --profile tools run --rm --no-deps migrate
+```
+
+Migrations are not run automatically whenever the API container starts. Do not run migrations against an unintended database; confirm the target database before applying changes.
+
+### 5. Start the application
+
+From the repository root:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+The first API startup can take longer because the multilingual embedding and reranking models may need to be downloaded and loaded. The model cache is persisted in the `enterprise-rag-hf-cache` named volume.
+
+Open the application and supporting endpoints:
+
+- Frontend: [http://localhost:8080](http://localhost:8080)
+- API documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
+- API readiness through Nginx: [http://localhost:8080/health/ready](http://localhost:8080/health/ready)
+
+Check service status and logs:
+
+```powershell
+docker compose ps
+docker compose logs --tail=100 api
+docker compose logs --tail=100 worker
+```
+
+### Persistent data and shutdown
+
+- Uploaded PDFs are bind-mounted from `./storage/documents` and shared between the API and worker.
+- Redis uses the external `redis-data` volume.
+- Hugging Face model files use the named `enterprise-rag-hf-cache` volume.
+- PostgreSQL data remains in the external PostgreSQL service.
+
+Stop the services with:
+
+```powershell
+docker compose down
+```
+
+Avoid `docker compose down -v` unless you intentionally want to remove Compose-managed named volumes, including the Hugging Face model cache. The external Redis volume and host-mounted document directory are managed separately.
+
+### Local Docker verification
+
+The local Docker deployment was verified with the following workflows:
+
+- Backend and frontend image builds completed.
+- FastAPI started and reported PostgreSQL/Redis readiness.
+- Nginx served the React frontend and proxied API/health requests.
+- The Linux RQ worker started and listened on the `document-ingestion` queue.
+- A PDF uploaded through the frontend reached the processed state.
+- RAG chat returned an answer with citations.
+
+These are local end-to-end results, not a claim of public production deployment, sustained-load testing, or independent security certification.
+
+### Production deployment boundary
+
+The current Compose file is a **local development deployment**. It uses HTTP, development environment settings, localhost-bound ports, and `AUTH_COOKIE_SECURE=false`. Do not expose it directly to the public internet. Before public deployment, configure HTTPS/TLS, secure cookies, production CORS/CSRF origins, strong production secrets, restricted database credentials, backups, firewall/network rules, and production-grade monitoring. Validate the Linux worker, migrations, persistence, and resource limits in the target hosting environment.
+
+---
+
 ## Getting started
 
 ### Prerequisites
 
-- Python 3.13 (or a Python version compatible with the pinned backend dependencies).
-- Node.js and npm compatible with the installed Vite/tooling versions.
-- PostgreSQL with the `pgvector` extension.
-- Docker Desktop or Docker Engine with Docker Compose.
-- Tesseract OCR with English (`eng`) and German (`deu`) language data.
+- Docker Desktop with Docker Compose (for the tested local container deployment).
+- PostgreSQL with the `pgvector` extension, running as an external service.
 - A Groq API key.
 - Brevo credentials for live transactional email delivery.
 
-PostgreSQL runs as an external service; the repository's Compose file defines Redis.
+For native development without Docker, also install Python 3.13, Node.js/npm compatible with the frontend toolchain, and Tesseract OCR with English (`eng`) and German (`deu`) language data.
+
+The Compose stack runs the React/Nginx frontend, FastAPI API, Linux RQ worker, and Redis. PostgreSQL remains an external database service and is not created by Compose.
 
 ### 1. Clone the repository
 
@@ -365,6 +500,8 @@ Edit `.env` and set the required local values. Important settings include:
 |---|---|
 | `DATABASE_URL` | Restricted application database connection |
 | `MIGRATION_DATABASE_URL` | Database connection used by Alembic migrations |
+| `DOCKER_DATABASE_URL` | Database connection used by containers (for Docker Desktop + host PostgreSQL, use `host.docker.internal`) |
+| `DOCKER_MIGRATION_DATABASE_URL` | Migration database connection used by the Docker migration service |
 | `GROQ_API_KEY` | Groq API credential |
 | `GROQ_MODEL` | LLM model identifier; defaults to `openai/gpt-oss-20b` |
 | `JWT_SECRET_KEY` | JWT signing secret (at least 32 characters) |
@@ -391,7 +528,7 @@ Configure separate application and migration database credentials. The applicati
 
 ### 4. Start Redis
 
-The Compose file uses an external named Docker volume. Create it once, then start Redis:
+For native development, you can start only Redis through Compose. Create the external named volume once, then start the Redis service:
 
 ```bash
 docker volume create redis-data
@@ -406,13 +543,9 @@ The Redis service publishes its port only on `127.0.0.1:6379` and enables append
 python -m pip install -r requirements-dev.txt
 ```
 
-**Dependency-manifest note:** The current code imports runtime packages that are not all explicitly listed in `requirements.txt`. Install the missing direct dependencies if they are not already present in your environment:
+The root `requirements.txt` pins the backend runtime dependencies, including Redis/RQ, OpenCV headless, and Pydantic email validation. `requirements-dev.txt` includes the runtime manifest plus test tooling.
 
-```bash
-python -m pip install rq redis opencv-python-headless email-validator
-```
-
-Tesseract is a system executable and must be installed separately; `pytesseract` alone does not install the OCR engine. Ensure the Tesseract executable and `eng`/`deu` trained data are available to the process.
+For native development, Tesseract is a system executable and must be installed separately; `pytesseract` alone does not install the OCR engine. Ensure the Tesseract executable and `eng`/`deu` trained data are available to the process. The backend Docker image installs Tesseract and these language packs during image construction.
 
 ### 6. Apply database migrations
 
@@ -445,7 +578,7 @@ Open a second terminal, activate the same Python environment, and run:
 python backend/run_worker.py
 ```
 
-The worker consumes document-ingestion jobs from Redis/RQ.
+The Windows development worker consumes document-ingestion jobs from Redis/RQ. The Docker Compose deployment uses the separate Linux entry point `backend/run_worker_linux.py`.
 
 ### 9. Start the frontend
 
@@ -487,9 +620,9 @@ This is a **production-oriented engineering portfolio project**, not a claim of 
 - The sanitized evaluation dataset contains 25 questions. New numerical retrieval comparisons should be generated by rerunning evaluation against this dataset.
 - The cache benchmark is a small local measurement, not a concurrent-load test or service-level guarantee.
 - Background-job recovery and storage-cleanup recovery utilities are implemented, but periodic scheduling is not configured.
-- The local Windows worker is a development configuration; production worker deployment requires environment-specific validation.
+- The local Windows worker is a development configuration; Docker uses a separate Linux worker entry point. Production worker deployment still requires environment-specific validation.
 - Request-size middleware currently checks the declared `Content-Length`; it does not independently count streamed request bytes.
-- No independent penetration test, security certification, sustained production-load test, or production deployment is claimed.
+- The Docker Compose stack has been verified locally on Windows Docker Desktop, including PDF ingestion and citation-backed chat. No independent penetration test, security certification, sustained production-load test, or public production deployment is claimed.
 
 ## Author
 

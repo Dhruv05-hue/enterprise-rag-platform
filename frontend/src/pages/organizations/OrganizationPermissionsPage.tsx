@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext, useParams } from "react-router-dom";
 
-import { useToast } from "../../context/ToastContext";
+
 
 import DocumentAccessModal from "../../components/documents/DocumentAccessModal";
 
@@ -82,7 +82,7 @@ export default function OrganizationPermissionsPage() {
   const { organizationId } = useParams<{ organizationId: string }>();
   const id = Number(organizationId);
 
-  const { showToast } = useToast();
+
 
   const [documents, setDocuments] = useState<OrganizationDocumentItem[]>([]);
   const [permissionCounts, setPermissionCounts] = useState<
